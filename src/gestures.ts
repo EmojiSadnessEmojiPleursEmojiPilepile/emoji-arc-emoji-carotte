@@ -4,12 +4,14 @@ import type { Direction, Intent } from './world.ts';
 // Contrôles de la manette :
 // - joystick « move » : courir à gauche ou à droite ;
 // - bouton « jump » : sauter, puis double saut en l'air ;
+// - bouton « dash » : dash dans la direction du regard ;
 // - zone tactile « shoot » : glisser = tir dans une des 8 directions ; toucher sans glisser = tir devant soi.
 // Un tir part dès que le doigt dépasse le seuil (C-08), puis la référence revient au doigt (C-06).
 // Avec l'option d'accessibilité, la plateforme remplace la zone par 8 boutons qui envoient « swipe ».
 
 export const MOVE_STICK = 'move';
 export const JUMP_BUTTON = 'jump';
+export const DASH_BUTTON = 'dash';
 export const SHOOT_PAD = 'shoot';
 
 export interface PadInput {
@@ -55,6 +57,7 @@ export class GestureReader {
   read(input: PadInput, intent: Intent, now = performance.now()): void {
     if (input.c === MOVE_STICK) this.#readStick(input);
     else if (input.c === JUMP_BUTTON && input.k === 'down') intent.jump = true;
+    else if (input.c === DASH_BUTTON && input.k === 'down') intent.dash = true;
     else if (input.c === SHOOT_PAD) this.#readShoot(input, intent, now);
     intent.move = this.#held;
   }

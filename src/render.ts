@@ -1,8 +1,11 @@
 import { CONFIG } from './config.ts';
-import { drawHat } from './hats.ts';
+import { HAT_NAMES, drawHat } from './hats.ts';
+import type { Lobby, LobbyRow } from './lobby.ts';
 import type { Match } from './match.ts';
-import { TEXT, type Locale } from './text.ts';
-import type { Bunny } from './world.ts';
+import { POWERS } from './powerups.ts';
+import { SETTINGS, type SettingOption } from './settings.ts';
+import { TEXT, powerName, type Locale } from './text.ts';
+import type { Arrow, Bunny } from './world.ts';
 
 // Couleurs des joueurs de la plateforme, index 0 à 7 (rouge, ambre, jaune, vert, bleu, violet, rose, argent).
 const PLAYER_COLORS = [
@@ -20,11 +23,31 @@ const SKY = '#1a2140';
 const WALL = '#4a5a8c';
 const WALL_TOP = '#7f93cf';
 const ARROW = '#f4e3b1';
+const DANGER = '#ff4d4d';
+const GOLD = '#ffd21f';
+const PANEL = 'rgb(11 14 28 / 80%)';
+const CURSOR = '#3fd0ff';
+// Le lobby et le HUD sont dessinés sur une grille virtuelle de 32 × 18 tuiles.
+const GRID = { width: 32, height: 18 };
+
+export interface Caption {
+  text: string;
+  until: number;
+}
 
 export interface RenderOptions {
   locale: Locale;
   // Option « taille des textes » : 1, 1,3 ou 1,6.
   textScale: number;
+  // Option « pas d'effets clignotants » : pas de flash d'explosion.
+  noFlashing: boolean;
+  captions: readonly Caption[];
+}
+
+export interface LobbyPlayer {
+  id: string;
+  name: string;
+  color: number;
 }
 
 interface Frame {
@@ -32,6 +55,12 @@ interface Frame {
   tile: number;
   left: number;
   top: number;
+  width: number;
+  height: number;
+}
+
+function colorOf(index: number | undefined): string {
+  return PLAYER_COLORS[index ?? 0] ?? PLAYER_COLORS[0]!;
 }
 
 function text(
@@ -41,6 +70,7 @@ function text(
   y: number,
   size: number,
   align: CanvasTextAlign = 'center',
+  color = '#ffffff',
 ): void {
   const { ctx } = frame;
   ctx.font = `bold ${Math.round(size)}px system-ui, sans-serif`;
@@ -49,9 +79,197 @@ function text(
   ctx.lineWidth = Math.max(2, size / 6);
   ctx.strokeStyle = BACKGROUND;
   ctx.strokeText(value, x, y);
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = color;
   ctx.fillText(value, x, y);
 }
+
+function setup(canvas: HTMLCanvasElement, columns: number, rows: number): Frame | null {
+  const ratio = window.devicePixelRatio || 1;
+  const width = Math.round(canvas.clientWidth * ratio);
+  const height = Math.round(canvas.clientHeight * ratio);
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  }
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const tile = Math.min(width / columns, height / rows);
+  ctx.fillStyle = BACKGROUND;
+  ctx.fillRect(0, 0, width, height);
+  return {
+    ctx,
+    tile,
+    left: (width - columns * tile) / 2,
+    top: (height - rows * tile) / 2,
+    width,
+    height,
+  };
+}
+
+// Lapin en rectangles : corps, oreilles, œil du côté du regard, chapeau.
+function drawBunnyShape(
+  frame: Frame,
+  centerX: number,
+  feet: number,
+  color: string,
+  hat: number,
+  facing: number,
+  scale = 1,
+): void {
+  const { ctx } = frame;
+  const tile = frame.tile * scale;
+  const { width, height } = CONFIG.player;
+  const head = feet - height * tile;
+  ctx.fillStyle = color;
+  ctx.fillRect(centerX - (width / 2) * tile, head, width * tile, height * tile);
+  ctx.fillRect(centerX - 0.3 * tile, head - 0.45 * tile, 0.15 * tile, 0.45 * tile);
+  ctx.fillRect(centerX + 0.15 * tile, head - 0.45 * tile, 0.15 * tile, 0.45 * tile);
+  ctx.fillStyle = BACKGROUND;
+  ctx.fillRect(
+    centerX + facing * 0.18 * tile - 0.06 * tile,
+    head + 0.25 * tile,
+    0.12 * tile,
+    0.12 * tile,
+  );
+  drawHat(ctx, hat, centerX, head, tile, facing);
+}
+
+// --- Avant la partie -------------------------------------------------------------------------
+
+function optionLabel(row: LobbyRow, lobby: Lobby, locale: Locale): [string, string] {
+  const t = TEXT[locale];
+  if (row.type === 'setting') {
+    const setting = SETTINGS[row.id];
+    const options = setting.options as readonly SettingOption<unknown>[];
+    return [setting.label[locale], `◀ ${options[lobby.settings.choices[row.id]]!.label[locale]} ▶`];
+  }
+  if (row.type === 'power') {
+    return [powerName(row.id, locale), lobby.settings.powers[row.id] ? t.on : t.off];
+  }
+  return ['', ''];
+}
+
+export function renderLobby(
+  canvas: HTMLCanvasElement,
+  lobby: Lobby,
+  players: readonly LobbyPlayer[],
+  hostId: string | null,
+  options: RenderOptions,
+): void {
+  const frame = setup(canvas, GRID.width, GRID.height);
+  if (!frame) return;
+  const { ctx, tile, left, top } = frame;
+  const t = TEXT[options.locale];
+  const scale = Math.min(options.textScale, 1.3);
+  const x = (column: number) => left + column * tile;
+  const y = (row: number) => top + row * tile;
+
+  ctx.fillStyle = SKY;
+  ctx.fillRect(left, top, GRID.width * tile, GRID.height * tile);
+  text(frame, t.title, x(16), y(1), tile * 1.1 * scale);
+  text(frame, t.lobbyTitle, x(16), y(2.2), tile * 0.6 * scale);
+
+  // Joueurs : deux colonnes de quatre cartes.
+  players.forEach((player, index) => {
+    const cardX = 0.5 + (index % 2) * 7.5;
+    const cardY = 3.2 + Math.floor(index / 2) * 3.3;
+    ctx.fillStyle = PANEL;
+    ctx.fillRect(x(cardX), y(cardY), 7 * tile, 3 * tile);
+    ctx.strokeStyle = colorOf(player.color);
+    ctx.lineWidth = tile * 0.08;
+    ctx.strokeRect(x(cardX), y(cardY), 7 * tile, 3 * tile);
+    const hat = lobby.hatOf(player.id);
+    drawBunnyShape(frame, x(cardX + 1.2), y(cardY + 2.6), colorOf(player.color), hat, 1, 1.3);
+    const size = tile * 0.45 * scale;
+    text(frame, player.name, x(cardX + 2.4), y(cardY + 0.7), size, 'left');
+    text(
+      frame,
+      HAT_NAMES[hat]?.[options.locale] ?? '',
+      x(cardX + 2.4),
+      y(cardY + 1.5),
+      size * 0.85,
+      'left',
+    );
+    const state =
+      player.id === hostId ? t.host : lobby.ready.has(player.id) ? `✔ ${t.ready}` : t.choosing;
+    const ready = player.id === hostId || lobby.ready.has(player.id);
+    text(
+      frame,
+      state,
+      x(cardX + 2.4),
+      y(cardY + 2.3),
+      size * 0.85,
+      'left',
+      ready ? GOLD : '#ffffff',
+    );
+  });
+
+  // Réglages de l'hôte, puis power-ups sur deux colonnes, puis « Lancer ».
+  const rows = lobby.rows();
+  const rowHeight = 0.62 * scale;
+  const size = tile * 0.4 * scale;
+  ctx.fillStyle = PANEL;
+  ctx.fillRect(x(15.6), y(3.2), 16 * tile, 13.6 * tile);
+  let line = 3.7;
+  let powerIndex = 0;
+  const powerTop = 3.7 + rowHeight * (rows.filter((row) => row.type !== 'power').length - 1) + 0.6;
+  rows.forEach((row, index) => {
+    let rowX = 16;
+    let rowY = line;
+    let rowWidth = 15.2;
+    if (row.type === 'power') {
+      rowX = 16 + (powerIndex % 2) * 7.6;
+      rowY = powerTop + Math.floor(powerIndex / 2) * rowHeight;
+      rowWidth = 7.4;
+      powerIndex += 1;
+    } else if (row.type === 'start') {
+      rowY = powerTop + Math.ceil(powerIndex / 2) * rowHeight + 0.4;
+    } else {
+      line += rowHeight;
+    }
+    if (index === lobby.cursor) {
+      ctx.strokeStyle = CURSOR;
+      ctx.lineWidth = tile * 0.08;
+      ctx.strokeRect(
+        x(rowX - 0.15),
+        y(rowY - rowHeight / 2),
+        (rowWidth + 0.3) * tile,
+        rowHeight * tile,
+      );
+    }
+    if (row.type === 'start') {
+      const waiting = players.filter((p) => p.id !== hostId && !lobby.ready.has(p.id)).length;
+      const label = waiting > 0 ? `${t.start} — ${t.waitReady(waiting)}` : `▶ ${t.start}`;
+      text(
+        frame,
+        label,
+        x(rowX + rowWidth / 2),
+        y(rowY),
+        size * 1.15,
+        'center',
+        waiting ? '#ffffff' : GOLD,
+      );
+      return;
+    }
+    if (row.type === 'hat') {
+      const hat = hostId === null ? '' : (HAT_NAMES[lobby.hatOf(hostId)]?.[options.locale] ?? '');
+      text(frame, t.yourHat, x(rowX), y(rowY), size, 'left');
+      text(frame, `◀ ${hat} ▶`, x(rowX + rowWidth), y(rowY), size, 'right');
+      return;
+    }
+    const [label, value] = optionLabel(row, lobby, options.locale);
+    const on = row.type !== 'power' || lobby.settings.powers[row.id];
+    text(frame, label, x(rowX), y(rowY), size, 'left', on ? '#ffffff' : '#8a90a8');
+    text(frame, value, x(rowX + rowWidth), y(rowY), size, 'right', on ? GOLD : '#8a90a8');
+  });
+  text(frame, t.powersTitle, x(16), y(powerTop - rowHeight * 0.9), size, 'left', CURSOR);
+
+  const hostName = players.find((p) => p.id === hostId)?.name ?? '?';
+  text(frame, t.hostHelp(hostName), x(16), y(17.1), tile * 0.4 * scale);
+  text(frame, t.playersHelp, x(16), y(17.65), tile * 0.35 * scale);
+}
+
+// --- Partie ----------------------------------------------------------------------------------
 
 function drawMap(frame: Frame, match: Match): void {
   const { ctx, tile, left, top } = frame;
@@ -71,44 +289,88 @@ function drawMap(frame: Frame, match: Match): void {
   );
 }
 
+function arrowColor(arrow: Arrow): string {
+  if (arrow.state === 'hazard') return DANGER;
+  if (arrow.explosive) return '#ff8c3a';
+  if (arrow.bouncesLeft > 0) return '#7dff8a';
+  return ARROW;
+}
+
 function drawArrows(frame: Frame, match: Match): void {
   const { ctx, tile, left, top } = frame;
-  ctx.strokeStyle = ARROW;
   ctx.lineWidth = Math.max(2, tile * 0.08);
   for (const arrow of match.world.arrows) {
     const tipX = left + arrow.x * tile;
     const tipY = top + arrow.y * tile;
     const length = CONFIG.arrowLength * tile;
+    ctx.globalAlpha = arrow.vanish ? 0.6 : 1;
+    ctx.strokeStyle = arrowColor(arrow);
     ctx.beginPath();
     ctx.moveTo(tipX, tipY);
     ctx.lineTo(tipX - Math.cos(arrow.angle) * length, tipY - Math.sin(arrow.angle) * length);
     ctx.stroke();
   }
+  ctx.globalAlpha = 1;
+}
+
+function drawItems(frame: Frame, match: Match, now: number): void {
+  const { ctx, tile, left, top } = frame;
+  const size = CONFIG.itemSize * tile;
+  // L'objet flotte doucement pour se distinguer du décor.
+  const bob = Math.sin(now / 300) * 0.08 * tile;
+  for (const item of match.world.items) {
+    const x = left + item.x * tile - size / 2;
+    const y = top + item.y * tile - size + bob - 0.1 * tile;
+    ctx.fillStyle = PANEL;
+    ctx.fillRect(x, y, size, size);
+    ctx.strokeStyle = GOLD;
+    ctx.lineWidth = Math.max(2, tile * 0.08);
+    ctx.strokeRect(x, y, size, size);
+    const icon = item.power ? POWERS[item.power].icon : '?';
+    text(frame, icon, x + size / 2, y + size / 2, size * 0.7);
+  }
+}
+
+// Icônes des effets actifs au-dessus du lapin (P-09).
+function effectIcons(bunny: Bunny): string {
+  const icons: string[] = [];
+  if (bunny.timers.dizzy > 0) icons.push(POWERS.dizzy.icon);
+  if (bunny.timers.reverseShot > 0) icons.push(POWERS['reverse-shot'].icon);
+  if (bunny.timers.slow > 0) icons.push(POWERS.slow.icon);
+  if (bunny.timers.infinite > 0) icons.push(POWERS.infinite.icon);
+  for (const power of ['explosive', 'bouncing', 'hitscan', 'multishot'] as const) {
+    if (bunny.arrowPowers[power]) icons.push(POWERS[power].icon);
+  }
+  if (bunny.ghostDash) icons.push(POWERS['ghost-dash'].icon);
+  return icons.join('');
 }
 
 function drawBunny(frame: Frame, match: Match, bunny: Bunny, x: number, options: RenderOptions) {
   const { ctx, tile, left, top } = frame;
   const player = match.players.get(bunny.id);
-  const color = PLAYER_COLORS[player?.color ?? 0] ?? PLAYER_COLORS[0]!;
-  const { width, height } = CONFIG.player;
   const centerX = left + x * tile;
   const feet = top + bunny.y * tile;
-  const head = feet - height * tile;
-  ctx.fillStyle = color;
-  ctx.fillRect(centerX - (width / 2) * tile, head, width * tile, height * tile);
-  // Oreilles.
-  ctx.fillRect(centerX - 0.3 * tile, head - 0.45 * tile, 0.15 * tile, 0.45 * tile);
-  ctx.fillRect(centerX + 0.15 * tile, head - 0.45 * tile, 0.15 * tile, 0.45 * tile);
-  // Œil du côté où le lapin regarde.
-  ctx.fillStyle = BACKGROUND;
-  ctx.fillRect(
-    centerX + bunny.facing * 0.18 * tile - 0.06 * tile,
-    head + 0.25 * tile,
-    0.12 * tile,
-    0.12 * tile,
-  );
-  drawHat(ctx, player?.hat ?? 0, centerX, head, tile, bunny.facing);
-  if (player) text(frame, player.name, centerX, head - 1.1 * tile, 0.45 * tile * options.textScale);
+  ctx.globalAlpha = bunny.dashTime > 0 && bunny.ghostDash ? 0.5 : 1;
+  drawBunnyShape(frame, centerX, feet, colorOf(player?.color), player?.hat ?? 0, bunny.facing);
+  ctx.globalAlpha = 1;
+  if (bunny.shield) {
+    ctx.strokeStyle = CURSOR;
+    ctx.lineWidth = Math.max(2, tile * 0.08);
+    ctx.beginPath();
+    ctx.arc(centerX, feet - 0.6 * tile, 0.85 * tile, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  const nameY = feet - CONFIG.player.height * tile - 1.1 * tile;
+  const size = 0.45 * tile * options.textScale;
+  const name = player?.name ?? '';
+  const icons = effectIcons(bunny);
+  // Les icônes suivent le nom sur la même ligne : elles restent visibles sous le plafond.
+  ctx.font = `bold ${Math.round(size)}px system-ui, sans-serif`;
+  const nameWidth = ctx.measureText(name).width;
+  const iconsWidth = icons ? ctx.measureText(` ${icons}`).width : 0;
+  const start = centerX - (nameWidth + iconsWidth) / 2;
+  text(frame, name, start, nameY, size, 'left');
+  if (icons) text(frame, ` ${icons}`, start + nameWidth, nameY, size, 'left');
 }
 
 function drawBunnies(frame: Frame, match: Match, options: RenderOptions): void {
@@ -117,8 +379,77 @@ function drawBunnies(frame: Frame, match: Match, options: RenderOptions): void {
     if (!bunny.alive) continue;
     drawBunny(frame, match, bunny, bunny.x, options);
     // Près d'un bord, le lapin apparaît aussi de l'autre côté (la carte boucle).
+    if (match.world.suddenDeath) continue;
     if (bunny.x < 1) drawBunny(frame, match, bunny, bunny.x + width, options);
     if (bunny.x > width - 1) drawBunny(frame, match, bunny, bunny.x - width, options);
+  }
+}
+
+function drawSuddenDeath(frame: Frame, match: Match): void {
+  const { ctx, tile, left, top } = frame;
+  const { world } = match;
+  for (const warning of world.warnings) {
+    const x = left + warning.x * tile;
+    ctx.strokeStyle = DANGER;
+    ctx.setLineDash([tile * 0.2, tile * 0.2]);
+    ctx.lineWidth = Math.max(1, tile * 0.05);
+    ctx.beginPath();
+    ctx.moveTo(x, top + tile);
+    ctx.lineTo(x, top + world.map.height * tile);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    text(frame, '⚠', x, top + 1.5 * tile, tile * 0.8, 'center', DANGER);
+  }
+  if (world.border <= 0) return;
+  const width = world.border * tile;
+  ctx.fillStyle = 'rgb(255 77 77 / 45%)';
+  ctx.fillRect(left, top, width, world.map.height * tile);
+  ctx.fillRect(left + world.map.width * tile - width, top, width, world.map.height * tile);
+}
+
+function drawEffects(frame: Frame, match: Match, options: RenderOptions): void {
+  const { ctx, tile, left, top } = frame;
+  for (const effect of match.world.effects) {
+    const fade = 1 - effect.age / 0.4;
+    if (effect.type === 'explosion') {
+      const radius = CONFIG.explosionRadius * tile * (0.5 + effect.age / 0.8);
+      ctx.beginPath();
+      ctx.arc(left + effect.x * tile, top + effect.y * tile, radius, 0, Math.PI * 2);
+      // Sans effets clignotants : un simple contour, pas de flash plein.
+      if (options.noFlashing) {
+        ctx.strokeStyle = '#ff8c3a';
+        ctx.lineWidth = Math.max(2, tile * 0.08);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = `rgb(255 140 58 / ${Math.round(fade * 70)}%)`;
+        ctx.fill();
+      }
+    } else {
+      ctx.strokeStyle = `rgb(255 241 150 / ${Math.round(fade * 90)}%)`;
+      ctx.lineWidth = Math.max(2, tile * 0.1);
+      ctx.beginPath();
+      effect.points.forEach(([px, py], index) => {
+        const previous = effect.points[index - 1];
+        const jump = previous && Math.abs(previous[0] - px) > match.world.map.width / 2;
+        if (index === 0 || jump) ctx.moveTo(left + px * tile, top + py * tile);
+        else ctx.lineTo(left + px * tile, top + py * tile);
+      });
+      ctx.stroke();
+    }
+  }
+}
+
+// Curseurs des lapins éliminés, en haut de la carte (section 11).
+function drawGhosts(frame: Frame, match: Match, options: RenderOptions): void {
+  if (!match.rules.ghostTraps) return;
+  const { ctx, tile, left, top } = frame;
+  for (const [id, ghost] of match.ghosts) {
+    const player = match.players.get(id);
+    const x = left + ghost.x * tile;
+    ctx.globalAlpha = ghost.cooldown > 0 ? 0.4 : 0.85;
+    drawBunnyShape(frame, x, top + 1.6 * tile, colorOf(player?.color), player?.hat ?? 0, 1, 0.6);
+    ctx.globalAlpha = 1;
+    if (player) text(frame, player.name, x, top + 2 * tile, 0.32 * tile * options.textScale);
   }
 }
 
@@ -126,34 +457,65 @@ function nameOf(match: Match, playerId: string | null): string {
   return (playerId && match.players.get(playerId)?.name) || '?';
 }
 
-function drawHud(frame: Frame, match: Match, options: RenderOptions, width: number): void {
-  const t = TEXT[options.locale];
-  const size = frame.tile * 0.55 * options.textScale;
-  // Au centre : la console affiche son bandeau « jeu local » ou « non vérifié » en haut à gauche.
-  text(frame, t.round(match.round), width / 2, frame.top + frame.tile * 0.5, size);
-  const scores = [...match.wins]
-    .map(([id, wins]) => `${nameOf(match, id)} ${'★'.repeat(wins)}${wins === 0 ? '0' : ''}`)
+function scoreLine(match: Match): string {
+  return [...match.scores]
+    .map(([id, score]) => {
+      if (match.rules.mode === 'points') return `${nameOf(match, id)} ${score}`;
+      return `${nameOf(match, id)} ${'★'.repeat(Math.max(0, score))}${score === 0 ? '0' : ''}`;
+    })
     .join('   ');
-  text(
-    frame,
-    scores,
-    width - frame.left - frame.tile * 0.5,
-    frame.top + frame.tile * 0.5,
-    size,
-    'right',
-  );
 }
 
-function drawOverlay(
-  frame: Frame,
-  match: Match,
-  options: RenderOptions,
-  width: number,
-  height: number,
-) {
+function drawHud(frame: Frame, match: Match, options: RenderOptions): void {
   const t = TEXT[options.locale];
-  const big = frame.tile * 1.6 * options.textScale;
-  const medium = frame.tile * 0.8 * options.textScale;
+  const size = frame.tile * 0.5 * options.textScale;
+  const y = frame.top + frame.tile * 0.5;
+  // Au centre : la console affiche son bandeau « jeu local » ou « non vérifié » en haut à gauche.
+  const { world } = match;
+  const remaining = Math.ceil(match.rules.suddenDeathSeconds - world.time);
+  let center = `${t.round(match.round)} · ${world.map.name[options.locale]}`;
+  if (match.phase === 'play' && !world.suddenDeath && remaining <= 10 && remaining > 0) {
+    center = t.suddenDeathIn(remaining);
+  }
+  text(frame, center, frame.width / 2, y, size, 'center', world.suddenDeath ? DANGER : '#ffffff');
+  text(frame, scoreLine(match), frame.width - frame.left - frame.tile * 0.5, y, size, 'right');
+}
+
+function drawVotes(frame: Frame, match: Match, options: RenderOptions): void {
+  if (!match.rules.ghostVotes || match.ghosts.size === 0 || match.phase !== 'play') return;
+  const { ctx, tile } = frame;
+  const t = TEXT[options.locale];
+  const size = tile * 0.38 * options.textScale;
+  const counts = match.voteCounts();
+  const lines = match.voteOptions.map(
+    (power, index) => `${powerName(power, options.locale)} : ${counts[index] ?? 0}`,
+  );
+  // En bas à droite : le panneau ne cache pas le haut de la carte, où tombent les pièges.
+  const width = 9 * tile;
+  const height = (lines.length + 1) * size * 1.4 + size * 0.4;
+  const x = frame.width - frame.left - width - tile * 0.3;
+  const y = frame.top + tile * 17.7 - height;
+  const center = x + width / 2;
+  ctx.fillStyle = PANEL;
+  ctx.fillRect(x, y, width, height);
+  text(frame, t.votePanel, center, y + size * 0.9, size, 'center', CURSOR);
+  lines.forEach((line, index) => text(frame, line, center, y + size * (2.3 + index * 1.4), size));
+}
+
+// Sous-titres des événements importants (SD-05, P-04, section 12), en bas à gauche.
+function drawCaptions(frame: Frame, options: RenderOptions): void {
+  const size = frame.tile * 0.45 * options.textScale;
+  options.captions.forEach((caption, index) => {
+    const y = frame.top + frame.tile * 17.3 - index * size * 1.4;
+    text(frame, caption.text, frame.left + frame.tile * 0.6, y, size, 'left', GOLD);
+  });
+}
+
+function drawOverlay(frame: Frame, match: Match, options: RenderOptions): void {
+  const t = TEXT[options.locale];
+  const { width, height, tile } = frame;
+  const big = tile * 1.6 * options.textScale;
+  const medium = tile * 0.8 * options.textScale;
   const middle = height / 2;
   if (match.phase === 'intro') {
     text(frame, String(Math.max(1, Math.ceil(match.timer))), width / 2, middle, big * 1.5);
@@ -162,51 +524,46 @@ function drawOverlay(
     text(frame, value, width / 2, middle, big);
   } else if (match.phase === 'scores' || match.phase === 'over') {
     const { ctx } = frame;
-    ctx.fillStyle = 'rgb(11 14 28 / 80%)';
+    ctx.fillStyle = PANEL;
     ctx.fillRect(0, 0, width, height);
     const title =
       match.phase === 'over'
         ? t.matchWinner(nameOf(match, match.results()[0]?.playerId ?? null))
         : t.scores;
-    text(frame, title, width / 2, frame.top + frame.tile * 3, big);
+    text(frame, title, width / 2, frame.top + tile * 3, big);
     match.results().forEach((result, index) => {
       const line = `${result.rank}. ${nameOf(match, result.playerId)} — ${result.score}`;
-      text(frame, line, width / 2, frame.top + frame.tile * (6 + index * 1.3), medium);
+      text(frame, line, width / 2, frame.top + tile * (6 + index * 1.3), medium);
     });
     if (match.phase === 'scores') {
-      text(frame, t.target(CONFIG.roundsToWin), width / 2, frame.top + frame.tile * 16.5, medium);
+      const target =
+        match.rules.mode === 'points'
+          ? t.targetPoints(match.rules.target)
+          : t.targetRounds(match.rules.target);
+      text(frame, target, width / 2, frame.top + tile * 16.5, medium);
     }
   }
 }
 
-export function render(canvas: HTMLCanvasElement, match: Match, options: RenderOptions): void {
-  const ratio = window.devicePixelRatio || 1;
-  const width = Math.round(canvas.clientWidth * ratio);
-  const height = Math.round(canvas.clientHeight * ratio);
-  if (canvas.width !== width || canvas.height !== height) {
-    canvas.width = width;
-    canvas.height = height;
-  }
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+export function renderMatch(canvas: HTMLCanvasElement, match: Match, options: RenderOptions): void {
   const { map } = match.world;
-  const tile = Math.min(width / map.width, height / map.height);
-  const frame: Frame = {
-    ctx,
-    tile,
-    left: (width - map.width * tile) / 2,
-    top: (height - map.height * tile) / 2,
-  };
-  ctx.fillStyle = BACKGROUND;
-  ctx.fillRect(0, 0, width, height);
+  const frame = setup(canvas, map.width, map.height);
+  if (!frame) return;
+  const { ctx, tile, left, top } = frame;
   ctx.save();
   ctx.beginPath();
-  ctx.rect(frame.left, frame.top, map.width * tile, map.height * tile);
+  ctx.rect(left, top, map.width * tile, map.height * tile);
   ctx.clip();
   drawMap(frame, match);
+  drawItems(frame, match, performance.now());
   drawArrows(frame, match);
   drawBunnies(frame, match, options);
+  drawEffects(frame, match, options);
+  drawSuddenDeath(frame, match);
+  drawGhosts(frame, match, options);
   ctx.restore();
-  drawHud(frame, match, options, width);
-  drawOverlay(frame, match, options, width, height);
+  drawHud(frame, match, options);
+  drawVotes(frame, match, options);
+  drawCaptions(frame, options);
+  drawOverlay(frame, match, options);
 }
