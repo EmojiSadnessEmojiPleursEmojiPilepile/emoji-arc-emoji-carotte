@@ -4,6 +4,21 @@ Ce fichier suit le format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0
 
 ## [Non publié]
 
+### Ajouté
+
+- Surfaces : pics orientés, surfaces rebondissantes, zones lentes et blocs friables qui reviennent après 5 s.
+- Cartes qui bouclent de haut en bas. En mort subite, leurs bordures avancent depuis le haut et le bas.
+- Deux nouvelles cartes : La Serre (boucle de gauche à droite) et Le Puits (boucle de haut en bas).
+
+### Modifié
+
+- Les cartes passent de 32 × 18 à 40 × 22 tuiles : la vue est plus large. Les textes gardent leur taille.
+- Le Potager, Les Clapiers et Le Terrier sont redessinés et reçoivent des surfaces.
+
+### Corrigé
+
+- Avec beaucoup de joueurs, la ligne des scores ne couvre plus le nom de la manche.
+
 ## [2.0.0] - 2026-12-11
 
 ### Ajouté
