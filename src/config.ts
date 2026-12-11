@@ -73,4 +73,22 @@ export const CONFIG = {
   ghostCursorSpeed: 14,
   ghostTrapCooldownSeconds: 8,
   voteOptions: 3,
+
+  // Surfaces (v3).
+  // Distance sous laquelle un lapin touche la face d'un pic, en tuiles.
+  spikeContact: 0.05,
+  // Vitesse donnée par une surface rebondissante : au-dessus, le lapin monte plus haut qu'un saut.
+  bounceSpeed: 30,
+  // Poussée sur le côté d'une surface rebondissante, puis durée pour revenir à zéro.
+  bouncePush: 14,
+  bouncePushSeconds: 0.35,
+  // Rebonds d'une flèche sur les surfaces rebondissantes avant de se planter.
+  surfaceBounces: 8,
+  // Dans une zone qui ralentit, le temps passe à cette vitesse pour les lapins et les flèches.
+  slowZoneFactor: 0.5,
+  // Un bloc qui s'effondre casse après ce temps, puis revient après ce temps.
+  crumbleSeconds: 0.6,
+  crumbleRespawnSeconds: 5,
+  // Une flèche qui fait plusieurs fois le tour de haut en bas disparaît.
+  maxVerticalWraps: 2,
 } as const;
