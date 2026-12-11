@@ -18,7 +18,7 @@ La TV affiche les joueurs et les réglages. Chaque téléphone a une croix et un
 
 - Chaque joueur choisit son chapeau avec ◀ ▶. Deux joueurs n'ont jamais le même chapeau.
 - Chaque joueur appuie sur « Valider » quand il est prêt.
-- L'hôte choisit une ligne avec ▲ ▼ et change sa valeur avec ◀ ▶ : mode (manches ou points), objectif, carte, mort subite, flèches au départ, vitesse de course, hauteur de saut, vitesse du jeu, objets, rattrapage, rôle des lapins éliminés et power-ups activés.
+- L'hôte choisit une ligne avec ▲ ▼ et change sa valeur avec ◀ ▶ : mode (manches ou points), objectif, carte, thème, mort subite, flèches au départ, vitesse de course, hauteur de saut, vitesse du jeu, objets, rattrapage, rôle des lapins éliminés et power-ups activés.
 - Quand tous les joueurs sont prêts, l'hôte valide « Lancer la partie ».
 
 ### Contrôles
@@ -50,18 +50,29 @@ Un lapin éliminé a une autre manette jusqu'à la fin de la manche : un bouton 
 
 ### Surfaces
 
-| Surface               | Effet                                                                                              |
-| --------------------- | -------------------------------------------------------------------------------------------------- |
-| Pics                  | Éliminent le lapin qui touche les pointes, sans point pour personne. Les autres faces sont un mur. |
-| Surface rebondissante | Relance les lapins plus haut qu'un saut, les repousse sur les côtés et renvoie les flèches.        |
-| Zone lente            | Traversable. Les lapins et les flèches s'y déplacent deux fois moins vite.                         |
-| Bloc friable          | Casse 0,6 s après qu'un lapin s'y pose, puis revient après 5 s.                                    |
+| Surface               | Effet                                                                                                                                   |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Pics                  | Occupent une demi-tuile, côté socle. Éliminent le lapin qui touche les pointes, sans point pour personne. Les autres faces sont un mur. |
+| Surface rebondissante | Relance les lapins plus haut qu'un saut, les repousse sur les côtés et renvoie les flèches.                                             |
+| Zone lente            | Traversable. Les lapins et les flèches s'y déplacent deux fois moins vite.                                                              |
+| Bloc friable          | Casse 0,6 s après qu'un lapin s'y pose, puis revient après 5 s.                                                                         |
 
 Le bouclier absorbe aussi une touche des pics.
 
 ### Cartes
 
 Les cartes font 40 × 22 tuiles. Le Potager, Les Clapiers, Le Terrier et La Serre bouclent de gauche à droite. Le Puits boucle de haut en bas : ses côtés sont des murs.
+
+### Thèmes
+
+Chaque carte a son thème visuel. L'hôte peut imposer un thème pour toute la partie avec le réglage « Thème ».
+
+| Thème         | Cartes               |
+| ------------- | -------------------- |
+| Gelée Aero    | Le Potager, La Serre |
+| Bonbon pastel | Les Clapiers         |
+| Synthwave     | Le Terrier           |
+| Evil          | Le Puits             |
 
 ### Power-ups
 
@@ -110,7 +121,8 @@ Le serveur de développement transmet `/sdk/` à la console. Le code se recharge
 | `src/powerups.ts`                 | Liste des power-ups, icônes et noms                               |
 | `src/match.ts`                    | Manches, points, lapins éliminés, vote et rattrapage              |
 | `src/gestures.ts`                 | Lecture du joystick, du bouton saut et de la zone de tir          |
-| `src/render.ts`, `src/hats.ts`    | Dessin sur le canvas                                              |
+| `src/render.ts`, `src/hats.ts`    | Dessin sur le canvas et animations des lapins                     |
+| `src/art/`                        | Thèmes et dessins SVG, convertis en images mises en cache         |
 | `src/controller.ts`               | Manettes (avant la partie, en jeu, éliminé) et texte du téléphone |
 | `src/main.ts`                     | Connexion au SDK et boucle de jeu à 60 Hz                         |
 | `src/config.ts`                   | Valeurs ajustables (vitesses, flèches, power-ups, mort subite)    |

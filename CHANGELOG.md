@@ -4,6 +4,17 @@ Ce fichier suit le format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0
 
 ## [Non publié]
 
+### Ajouté
+
+- Nouveaux graphismes en SVG, ronds et brillants : lapins avec un arc, chapeaux, flèches-carottes, surfaces et décors.
+- Quatre thèmes visuels : Gelée Aero, Bonbon pastel, Synthwave et Evil. Chaque carte a le sien.
+- Réglage « Thème » : l'hôte peut imposer un thème pour toute la partie.
+- Animations des lapins : respiration, course, saut, dash avec traînée, recul au tir et éclatement à l'élimination.
+
+### Modifié
+
+- Les pics n'occupent plus qu'une demi-tuile, côté socle : collisions et dessin. Les flèches passent dans la moitié vide.
+
 ## [3.0.0] - 2026-12-11
 
 ### Ajouté
