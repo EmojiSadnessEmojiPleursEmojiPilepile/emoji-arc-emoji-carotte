@@ -1,6 +1,6 @@
 # Emoji ARC Emoji CAROTTE
 
-Tir à l'arc en versus sur un seul écran, pour la console CAPSLOCK. Des lapins à chapeau, une vie, trois flèches : le dernier lapin debout gagne la manche. Le premier à 5 manches gagne le match.
+Tir à l'arc en versus sur un seul écran, pour la console CAPSLOCK. Des lapins à chapeau, une vie, trois flèches : le dernier lapin debout gagne la manche. Power-ups, mort subite et lapins éliminés qui votent et piègent gardent chaque manche courte.
 
 - 2 à 8 joueurs, chacun avec son téléphone comme manette.
 - Le jeu tourne dans la console CAPSLOCK : il ne se lance pas seul.
@@ -10,7 +10,16 @@ Tir à l'arc en versus sur un seul écran, pour la console CAPSLOCK. Des lapins 
 1. Ouvrez une console CAPSLOCK et créez un salon.
 2. Dans « Jeux extérieurs », collez l'adresse de ce dépôt : `https://github.com/EmojiSadnessEmojiPleursEmojiPilepile/emoji-arc-emoji-carotte`.
 3. Cliquez « Importer le jeu ». La console télécharge la dernière release et affiche le jeu comme « non vérifié ».
-4. Rejoignez le salon avec les téléphones, puis lancez la partie.
+4. Rejoignez le salon avec les téléphones, puis lancez le jeu.
+
+### Avant la partie
+
+La TV affiche les joueurs et les réglages. Chaque téléphone a une croix et un bouton « Valider ».
+
+- Chaque joueur choisit son chapeau avec ◀ ▶. Deux joueurs n'ont jamais le même chapeau.
+- Chaque joueur appuie sur « Valider » quand il est prêt.
+- L'hôte choisit une ligne avec ▲ ▼ et change sa valeur avec ◀ ▶ : mode (manches ou points), objectif, carte, mort subite, flèches au départ, vitesse de course, hauteur de saut, vitesse du jeu, objets, rattrapage, rôle des lapins éliminés et power-ups activés.
+- Quand tous les joueurs sont prêts, l'hôte valide « Lancer la partie ».
 
 ### Contrôles
 
@@ -20,8 +29,11 @@ Tir à l'arc en versus sur un seul écran, pour la console CAPSLOCK. Des lapins 
 | Bouton « Sauter »     | Appuyer                      | Sauter (une deuxième fois en l'air : double saut) |
 | Zone de tir (droite)  | Glisser dans une direction   | Tirer dans une des 8 directions                   |
 | Zone de tir           | Toucher sans glisser         | Tirer devant soi                                  |
+| Bouton « Dash »       | Appuyer                      | Dash de 3 tuiles devant soi (1 s de recharge)     |
 
 Avec l'option d'accessibilité de la manette, la zone de tir devient 8 boutons fléchés, un par direction.
+
+Un lapin éliminé a une autre manette jusqu'à la fin de la manche : un bouton par power-up proposé au vote, une croix pour déplacer son piège et un bouton « Lâcher une flèche ».
 
 ### Règles
 
@@ -30,6 +42,27 @@ Avec l'option d'accessibilité de la manette, la zone de tir devient 8 boutons f
 - Sauter sur la tête d'un lapin ne l'élimine pas, mais fait sauter plus haut.
 - La carte boucle de gauche à droite.
 - Si tous les lapins meurent en même temps, la manche est nulle.
+- Mode manches : le premier à 5 manches gagne (réglable). Mode points : élimination +1, manche gagnée +2, bonus +1 après un rebond, en l'air ou pour deux éliminations d'un coup, −1 pour s'éliminer soi-même ; le premier à 10 gagne.
+- Des objets apparaissent au sol. Un objet donne un buff à celui qui le ramasse, ou un debuff à tous ses ennemis.
+- Après 60 s, la mort subite commence : la carte ne boucle plus, les bords avancent et des flèches tombent du plafond.
+- Un lapin éliminé vote pour le prochain objet et lâche des flèches depuis le plafond. Ces flèches ne donnent de point à personne.
+- Au début de chaque manche, les joueurs au score le plus bas reçoivent un buff (rattrapage).
+
+### Power-ups
+
+| Power-up                  | Effet                                    | Durée                       |
+| ------------------------- | ---------------------------------------- | --------------------------- |
+| 🛡️ Bouclier               | Absorbe une touche                       | Jusqu'à la touche           |
+| 💥 Flèches explosives     | Explosion à l'impact, tireur compris     | 9 tirs                      |
+| 🏀 Flèches rebondissantes | 3 rebonds sur les murs                   | 9 tirs                      |
+| ⚡ Flèches éclair         | Ni gravité ni temps de trajet            | 9 tirs                      |
+| 🔱 Tir multiple           | 3 flèches en éventail pour le prix d'une | 9 tirs                      |
+| ♾️ Munitions infinies     | Les tirs ne coûtent pas de flèche        | 10 s                        |
+| 👻 Dash fantôme           | Le dash traverse les murs de 1 tuile     | Jusqu'à la fin de la manche |
+| 😵 Vertige (ennemis)      | Gauche et droite inversées               | 15 s                        |
+| 🔄 Tir inversé (ennemis)  | Tirs dans la direction opposée           | 15 s                        |
+| 🐌 Lenteur (ennemis)      | Course −40 %                             | 10 s                        |
+| 🧹 Retrait (ennemis)      | Retire tous leurs power-ups              | Immédiat                    |
 
 ## Développer
 
@@ -53,16 +86,19 @@ Le serveur de développement transmet `/sdk/` à la console. Le code se recharge
 
 ### Structure
 
-| Fichier                        | Rôle                                                     |
-| ------------------------------ | -------------------------------------------------------- |
-| `manifest.json`                | Manifeste du jeu lu par la console                       |
-| `src/world.ts`                 | Simulation d'une manche (sans navigateur, testée)        |
-| `src/match.ts`                 | Enchaînement des manches et scores                       |
-| `src/gestures.ts`              | Lecture du joystick, du bouton saut et de la zone de tir |
-| `src/render.ts`, `src/hats.ts` | Dessin sur le canvas                                     |
-| `src/controller.ts`            | Disposition de la manette et texte du carquois           |
-| `src/main.ts`                  | Connexion au SDK et boucle de jeu à 60 Hz                |
-| `src/config.ts`                | Valeurs ajustables (vitesses, flèches, manches)          |
+| Fichier                           | Rôle                                                              |
+| --------------------------------- | ----------------------------------------------------------------- |
+| `manifest.json`                   | Manifeste du jeu lu par la console                                |
+| `src/world.ts`                    | Simulation d'une manche (sans navigateur, testée)                 |
+| `src/map.ts`                      | Les trois cartes                                                  |
+| `src/lobby.ts`, `src/settings.ts` | Avant la partie : chapeaux et réglages de l'hôte                  |
+| `src/powerups.ts`                 | Liste des power-ups, icônes et noms                               |
+| `src/match.ts`                    | Manches, points, lapins éliminés, vote et rattrapage              |
+| `src/gestures.ts`                 | Lecture du joystick, du bouton saut et de la zone de tir          |
+| `src/render.ts`, `src/hats.ts`    | Dessin sur le canvas                                              |
+| `src/controller.ts`               | Manettes (avant la partie, en jeu, éliminé) et texte du téléphone |
+| `src/main.ts`                     | Connexion au SDK et boucle de jeu à 60 Hz                         |
+| `src/config.ts`                   | Valeurs ajustables (vitesses, flèches, power-ups, mort subite)    |
 
 ## Publier une version
 

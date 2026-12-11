@@ -1,4 +1,5 @@
 // Toutes les valeurs ajustables du jeu (GDD, section 15). Unités : tuiles et secondes.
+// Les réglages du salon (settings.ts) en changent une partie avant chaque match.
 export const CONFIG = {
   stepSeconds: 1 / 60,
   // Vitesse du jeu avec l'option « mode lent » d'un joueur du salon.
@@ -7,10 +8,12 @@ export const CONFIG = {
   startArrows: 3,
   maxArrows: 6,
 
-  roundsToWin: 5,
   introSeconds: 3,
   roundEndSeconds: 3,
   scoresSeconds: 5,
+
+  // Mode points (M-05).
+  points: { kill: 1, roundWin: 2, bonus: 1, selfKill: -1 },
 
   // Seuil d'un geste sur la zone tactile, en fraction de sa largeur (environ 30 px).
   gestureThreshold: 0.1,
@@ -26,6 +29,11 @@ export const CONFIG = {
   doubleJumpSpeed: 14.12,
   stompBounceSpeed: 24,
 
+  // Dash (MV-03) : 3 tuiles en 0,125 s, 1 s de recharge, un seul dash en l'air.
+  dashLength: 3,
+  dashSpeed: 24,
+  dashCooldownSeconds: 1,
+
   // Temps minimum entre deux tirs d'un même lapin.
   shotCooldownSeconds: 0.2,
   arrowSpeed: 35.1,
@@ -33,4 +41,36 @@ export const CONFIG = {
   arrowLength: 1,
   // Une flèche ne touche pas son tireur juste après le tir.
   ownerGraceSeconds: 0.15,
+
+  // Power-ups (section 8).
+  firstItemSeconds: 15,
+  itemIntervalSeconds: 20,
+  maxItems: 2,
+  itemSize: 0.8,
+  arrowPowerShots: 9,
+  bounces: 3,
+  explosionRadius: 1.6,
+  // Écart des flèches de côté du tir multiple, en radians (environ 15°).
+  multiShotSpread: 0.26,
+  infiniteSeconds: 10,
+  dizzySeconds: 15,
+  reverseShotSeconds: 15,
+  slowSeconds: 10,
+  slowFactor: 0.6,
+  // Portée d'une flèche hit-scan, en tuiles.
+  hitscanRange: 64,
+
+  // Mort subite (section 5).
+  suddenDeathSeconds: 60,
+  // Les bordures mortelles laissent au moins cette largeur au centre.
+  borderMinGap: 4,
+  borderSpeed: 0.35,
+  hazardIntervalSeconds: 2,
+  hazardWarningSeconds: 1,
+  hazardSpeed: 28,
+
+  // Joueurs éliminés (section 11) : vote du prochain objet et pièges.
+  ghostCursorSpeed: 14,
+  ghostTrapCooldownSeconds: 8,
+  voteOptions: 3,
 } as const;

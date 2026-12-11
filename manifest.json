@@ -20,7 +20,7 @@
   },
   "category": "real-time-action",
   "entry": "index.html",
-  "controllerComponents": ["joystick", "button", "touchpad", "status"],
+  "controllerComponents": ["joystick", "button", "touchpad", "dpad", "status"],
   "accessibility": {
     "colorblindModes": true,
     "textSize": true,

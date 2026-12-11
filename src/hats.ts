@@ -1,14 +1,14 @@
-// Huit chapeaux, un par index de forme du joueur : la forme distingue les lapins sans la couleur seule.
-// Première version sans textures : chaque chapeau est fait de rectangles.
+// Huit chapeaux, un par joueur : la forme distingue les lapins sans la couleur seule.
+// Sans textures : chaque chapeau est fait de rectangles.
 export const HAT_NAMES = [
-  'haut-de-forme',
-  'casquette',
-  'couronne',
-  'bonnet',
-  'chapeau de cowboy',
-  'chapeau de fête',
-  'béret',
-  'toque',
+  { fr: 'Haut-de-forme', en: 'Top hat' },
+  { fr: 'Casquette', en: 'Cap' },
+  { fr: 'Couronne', en: 'Crown' },
+  { fr: 'Bonnet', en: 'Beanie' },
+  { fr: 'Chapeau de cowboy', en: 'Cowboy hat' },
+  { fr: 'Chapeau de fête', en: 'Party hat' },
+  { fr: 'Béret', en: 'Beret' },
+  { fr: 'Toque', en: 'Chef hat' },
 ] as const;
 
 type Rect = [x: number, y: number, w: number, h: number, color: string];

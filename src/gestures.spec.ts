@@ -24,7 +24,13 @@ describe('directions de tir', () => {
   });
 });
 
-describe('joystick et bouton saut', () => {
+describe('joystick et boutons', () => {
+  it('lance un dash à l’appui du bouton', () => {
+    const { intent, send } = reader();
+    send('dash', 'down');
+    expect(intent.dash).toBe(true);
+  });
+
   it('court selon l’inclinaison du joystick, sauf dans la zone morte', () => {
     const { intent, send } = reader();
     send('move', 'move', [-0.8, 0.1]);

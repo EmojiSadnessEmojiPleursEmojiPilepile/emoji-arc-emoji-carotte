@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from './config.ts';
-import { isSolid, parseMap } from './map.ts';
-import { createWorld, emptyIntent, step, type Intent, type World } from './world.ts';
+import { MAPS, isSolid, parseMap } from './map.ts';
+import { defaultRules, type Rules } from './settings.ts';
+import {
+  createWorld,
+  emptyIntent,
+  givePower,
+  step,
+  type Intent,
+  type World,
+  type WorldEvent,
+} from './world.ts';
 
 const DT = CONFIG.stepSeconds;
 
@@ -16,7 +25,7 @@ const arena = parseMap([
 ]);
 
 function run(world: World, seconds: number, intents: Record<string, Partial<Intent>> = {}) {
-  const events = [];
+  const events: WorldEvent[] = [];
   const steps = Math.round(seconds / DT);
   for (let i = 0; i < steps; i += 1) {
     const map = new Map(
@@ -26,6 +35,7 @@ function run(world: World, seconds: number, intents: Record<string, Partial<Inte
     // Les commandes ponctuelles ne valent qu'un pas.
     for (const intent of Object.values(intents)) {
       intent.jump = false;
+      intent.dash = false;
       intent.shoot = null;
     }
   }
@@ -33,15 +43,35 @@ function run(world: World, seconds: number, intents: Record<string, Partial<Inte
 }
 
 describe('carte', () => {
-  it('a 32 × 18 tuiles et 8 points d’apparition posés sur un sol', () => {
-    const map = parseMap();
-    expect([map.width, map.height]).toEqual([32, 18]);
-    expect(map.spawns).toHaveLength(8);
-    for (const spawn of map.spawns) {
-      expect(isSolid(map, Math.floor(spawn.x), spawn.y)).toBe(true);
-      expect(isSolid(map, Math.floor(spawn.x), spawn.y - 1)).toBe(false);
-    }
-  });
+  it.each(MAPS.map((map) => [map.name.fr, map]))(
+    '%s : 32 × 18 tuiles, 8 lapins et 4 objets au moins posés sur un sol (MAP-03)',
+    (_, map) => {
+      expect([map.width, map.height]).toEqual([32, 18]);
+      expect(map.spawns).toHaveLength(8);
+      expect(map.itemSpawns.length).toBeGreaterThanOrEqual(4);
+      for (const spawn of [...map.spawns, ...map.itemSpawns]) {
+        expect(isSolid(map, Math.floor(spawn.x), spawn.y)).toBe(true);
+        expect(isSolid(map, Math.floor(spawn.x), spawn.y - 1)).toBe(false);
+      }
+    },
+  );
+
+  it.each(MAPS.map((map) => [map.name.fr, map]))(
+    '%s : a un mur de 1 tuile pour le dash fantôme (MAP-04)',
+    (_, map) => {
+      const thin = map.solid.some((row, y) =>
+        row.some(
+          (solid, x) =>
+            solid &&
+            y > 0 &&
+            y < map.height - 1 &&
+            !isSolid(map, x - 1, y) &&
+            !isSolid(map, x + 1, y),
+        ),
+      );
+      expect(thin).toBe(true);
+    },
+  );
 
   it('refuse une ligne de mauvaise longueur', () => {
     expect(() => parseMap(['###', '##'])).toThrow(/Ligne 1/);
@@ -129,7 +159,9 @@ describe('flèches', () => {
     // Assez près pour que la flèche, qui retombe, touche b avant le sol.
     world.bunnies.get('a')!.x = world.bunnies.get('b')!.x - 4;
     const events = run(world, 1, { a: { shoot: 0 } });
-    expect(events).toContainEqual({ type: 'death', victim: 'b', killer: 'a' });
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: 'death', victim: 'b', killer: 'a', cause: 'arrow' }),
+    );
     expect(world.bunnies.get('b')!.alive).toBe(false);
     expect(world.bunnies.get('b')!.arrows).toBe(0);
     // La flèche du tir et les trois flèches de b, toutes plantées au sol.
@@ -154,5 +186,241 @@ describe('flèches', () => {
     run(world, 0.1);
     const events = run(world, 0.5, { a: { shoot: 6 } });
     expect(events.filter((event) => event.type === 'death')).toHaveLength(0);
+  });
+});
+
+const deaths = (events: WorldEvent[]) => events.filter((event) => event.type === 'death');
+
+describe('dash', () => {
+  it('avance de 3 tuiles environ, puis attend 1 s avant le suivant (MV-03)', () => {
+    const world = createWorld(arena, ['b']);
+    run(world, 0.1);
+    // Seul dans la manche, b apparaît au premier point (x = 2,5) et regarde à droite.
+    const bunny = world.bunnies.get('b')!;
+    run(world, 0.3, { b: { dash: true } });
+    expect(bunny.x).toBeGreaterThan(2.5 + 2.8);
+    expect(bunny.x).toBeLessThan(2.5 + 3.4);
+    const x = bunny.x;
+    run(world, 0.3, { b: { dash: true } });
+    expect(bunny.x).toBe(x);
+    run(world, 1, {});
+    run(world, 0.3, { b: { dash: true } });
+    expect(bunny.x).toBeGreaterThan(x + 2.8);
+  });
+
+  it('s’arrête devant un mur (MV-04)', () => {
+    const world = createWorld(arena, ['b']);
+    run(world, 0.1);
+    const bunny = Object.assign(world.bunnies.get('b')!, { x: 12, facing: 1 });
+    run(world, 0.3, { b: { dash: true } });
+    expect(bunny.x + CONFIG.player.width / 2).toBeCloseTo(14, 5);
+  });
+
+  it('traverse un mur de 1 tuile avec le dash fantôme (MV-05)', () => {
+    const world = createWorld(arena, ['b']);
+    run(world, 0.1);
+    const bunny = Object.assign(world.bunnies.get('b')!, { x: 12, facing: 1, ghostDash: true });
+    run(world, 0.3, { b: { dash: true } });
+    expect(bunny.x - CONFIG.player.width / 2).toBeGreaterThan(15 - 1e-3);
+  });
+
+  it('un seul dash en l’air avant d’atterrir', () => {
+    const world = createWorld(arena, ['a']);
+    run(world, 0.1);
+    const bunny = world.bunnies.get('a')!;
+    run(world, DT, { a: { jump: true } });
+    run(world, 0.2, { a: { dash: true } });
+    expect(bunny.airDash).toBe(false);
+    bunny.dashCooldown = 0;
+    const x = bunny.x;
+    run(world, DT, { a: { dash: true } });
+    expect(bunny.dashTime).toBe(0);
+    expect(bunny.x).toBe(x);
+  });
+});
+
+describe('power-ups', () => {
+  // a tire vers la droite sur b, 4 tuiles plus loin.
+  function duel(ids = ['a', 'b']) {
+    const world = createWorld(arena, ids);
+    run(world, 0.1);
+    const a = world.bunnies.get('a')!;
+    const b = world.bunnies.get('b')!;
+    a.x = b.x - 4;
+    a.facing = 1;
+    return { world, a, b };
+  }
+
+  it('le bouclier absorbe une touche, puis disparaît (P-07)', () => {
+    const { world, b } = duel();
+    b.shield = true;
+    const events = run(world, 1, { a: { shoot: 0 } });
+    expect(events).toContainEqual({ type: 'shield-broken', player: 'b' });
+    expect(b.alive).toBe(true);
+    expect(b.shield).toBe(false);
+  });
+
+  it('la flèche explosive tue tout le monde à portée et compte une élimination multiple', () => {
+    const { world, a, b } = duel(['a', 'b', 'c']);
+    Object.assign(world.bunnies.get('c')!, { x: b.x + 1, y: b.y });
+    a.arrowPowers.explosive = CONFIG.arrowPowerShots;
+    const events = run(world, 1, { a: { shoot: 0 } });
+    expect(deaths(events).map((event) => event.type === 'death' && event.victim)).toEqual([
+      'b',
+      'c',
+    ]);
+    expect(events).toContainEqual({ type: 'multi-kill', player: 'a' });
+    expect(a.arrowPowers.explosive).toBe(CONFIG.arrowPowerShots - 1);
+  });
+
+  it('la flèche rebondissante rebondit sur un mur', () => {
+    const world = createWorld(arena, ['b']);
+    run(world, 0.1);
+    Object.assign(world.bunnies.get('b')!, { x: 12, arrowPowers: { bouncing: 9 } });
+    run(world, 0.08, { b: { shoot: 0 } });
+    expect(world.arrows[0]).toMatchObject({
+      state: 'flying',
+      bounced: true,
+      bouncesLeft: CONFIG.bounces - 1,
+    });
+  });
+
+  it('la flèche hit-scan touche dans le même pas, sans temps de trajet', () => {
+    const { world, a, b } = duel();
+    a.x = b.x - 7;
+    a.arrowPowers.hitscan = CONFIG.arrowPowerShots;
+    const events = run(world, DT, { a: { shoot: 0 } });
+    expect(deaths(events)).toHaveLength(1);
+    expect(world.effects).toContainEqual(expect.objectContaining({ type: 'trace' }));
+  });
+
+  it('le tir multiple tire 3 flèches ; seule celle du milieu reste au sol', () => {
+    const world = createWorld(arena, ['a']);
+    run(world, 0.1);
+    const a = world.bunnies.get('a')!;
+    a.arrowPowers.multishot = CONFIG.arrowPowerShots;
+    run(world, DT, { a: { shoot: 7 } });
+    expect(world.arrows).toHaveLength(3);
+    expect(a.arrows).toBe(CONFIG.startArrows - 1);
+    run(world, 2);
+    expect(world.arrows.filter((arrow) => arrow.state === 'stuck')).toHaveLength(1);
+  });
+
+  it('les munitions infinies ne coûtent rien et leurs flèches disparaissent', () => {
+    const world = createWorld(arena, ['a']);
+    run(world, 0.1);
+    const a = world.bunnies.get('a')!;
+    a.timers.infinite = CONFIG.infiniteSeconds;
+    run(world, DT, { a: { shoot: 7 } });
+    expect(a.arrows).toBe(CONFIG.startArrows);
+    run(world, 2);
+    expect(world.arrows).toHaveLength(0);
+  });
+
+  it('un debuff touche tous les ennemis, pas celui qui le ramasse (section 8.3)', () => {
+    const world = createWorld(arena, ['a', 'b']);
+    run(world, 0.1);
+    const [a, b] = [world.bunnies.get('a')!, world.bunnies.get('b')!];
+    const events: WorldEvent[] = [];
+    givePower(world, a, 'dizzy', events);
+    expect(events).toContainEqual({ type: 'debuff', player: 'b', power: 'dizzy', from: 'a' });
+    expect(a.timers.dizzy).toBe(0);
+    const x = b.x;
+    run(world, 0.2, { b: { move: 1 } });
+    expect(b.x).toBeLessThan(x);
+  });
+
+  it('le tir inversé renvoie la flèche dans la direction opposée', () => {
+    const world = createWorld(arena, ['a', 'b']);
+    run(world, 0.1);
+    givePower(world, world.bunnies.get('a')!, 'reverse-shot', []);
+    run(world, DT, { b: { shoot: 4 } });
+    expect(world.arrows[0]!.vx).toBeGreaterThan(0);
+  });
+
+  it('la lenteur réduit la course de 40 %', () => {
+    const world = createWorld(arena, ['a', 'b']);
+    run(world, 0.1);
+    const b = world.bunnies.get('b')!;
+    givePower(world, world.bunnies.get('a')!, 'slow', []);
+    const x = b.x;
+    run(world, 0.2, { b: { move: -1 } });
+    expect(x - b.x).toBeCloseTo(CONFIG.runSpeed * CONFIG.slowFactor * 0.2, 1);
+  });
+
+  it('le retrait enlève tous les power-ups des ennemis', () => {
+    const world = createWorld(arena, ['a', 'b']);
+    const b = world.bunnies.get('b')!;
+    Object.assign(b, { shield: true, ghostDash: true, arrowPowers: { explosive: 4 } });
+    givePower(world, world.bunnies.get('a')!, 'strip', []);
+    expect(b).toMatchObject({ shield: false, ghostDash: false, arrowPowers: {} });
+  });
+});
+
+describe('objets', () => {
+  const garden = parseMap([
+    '################',
+    '................',
+    '................',
+    '................',
+    '..S...P...S.....',
+    '################',
+  ]);
+
+  it('le premier objet apparaît après 15 s, et se ramasse en le touchant (P-02, P-03)', () => {
+    const world = createWorld(garden, ['a'], defaultRules(), () => 0);
+    const early = run(world, CONFIG.firstItemSeconds - 0.5);
+    expect(early.some((event) => event.type === 'item-spawned')).toBe(false);
+    const events = run(world, 1);
+    expect(events).toContainEqual({ type: 'item-spawned', power: null });
+    expect(world.items).toHaveLength(1);
+    const pickup = run(world, 1, { a: { move: 1 } });
+    expect(pickup).toContainEqual({ type: 'power', player: 'a', power: 'shield' });
+    expect(world.items).toHaveLength(0);
+    expect(world.bunnies.get('a')!.shield).toBe(true);
+  });
+
+  it('le vote peut choisir le power-up de l’objet', () => {
+    const world = createWorld(garden, ['a'], defaultRules(), () => 0);
+    world.choosePower = () => 'slow';
+    world.itemTimer = 0;
+    expect(run(world, DT)).toContainEqual({ type: 'item-spawned', power: 'slow' });
+  });
+
+  it('aucun objet quand l’hôte les désactive', () => {
+    const rules: Rules = { ...defaultRules(), itemIntervalSeconds: Infinity };
+    const world = createWorld(garden, ['a'], rules);
+    run(world, 20);
+    expect(world.items).toHaveLength(0);
+  });
+});
+
+describe('mort subite', () => {
+  const rules: Rules = { ...defaultRules(), suddenDeathSeconds: 1 };
+
+  it('commence à l’heure, coupe la boucle et fait avancer les bordures (SD-01)', () => {
+    const world = createWorld(arena, ['a', 'b'], rules);
+    const events = run(world, 1.1);
+    expect(events).toContainEqual({ type: 'sudden-death' });
+    expect(world.suddenDeath).toBe(true);
+    const b = world.bunnies.get('b')!;
+    b.x = 15.5;
+    run(world, 0.3, { b: { move: 1 } });
+    expect(b.x).toBeLessThan(16);
+    world.border = 3;
+    const later = run(world, DT);
+    expect(later).toContainEqual(
+      expect.objectContaining({ type: 'death', victim: 'a', killer: null, cause: 'border' }),
+    );
+  });
+
+  it('une flèche tombe au-dessus d’un lapin après l’alerte, sans point pour personne', () => {
+    const world = createWorld(arena, ['a'], rules);
+    run(world, 1.1 + CONFIG.hazardWarningSeconds);
+    expect(world.warnings.length).toBeGreaterThan(0);
+    const events = run(world, CONFIG.hazardWarningSeconds + 0.3);
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: 'death', victim: 'a', killer: null, cause: 'hazard' }),
+    );
   });
 });
