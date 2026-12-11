@@ -1,0 +1,34 @@
+{
+  "id": "emoji-arc-emoji-carotte",
+  "name": {
+    "fr": "Emoji ARC Emoji CAROTTE",
+    "en": "Emoji ARC Emoji CAROTTE"
+  },
+  "version": "1.0.0",
+  "protocol": 1,
+  "description": {
+    "fr": "Tir à l'arc en versus sur un seul écran. Des lapins à chapeau, une vie, trois flèches : le dernier lapin debout gagne la manche.",
+    "en": "Single-screen versus archery. Bunnies in hats, one life, three arrows: the last bunny standing wins the round."
+  },
+  "players": {
+    "min": 2,
+    "max": 8
+  },
+  "durationMinutes": {
+    "min": 5,
+    "max": 12
+  },
+  "category": "real-time-action",
+  "entry": "index.html",
+  "controllerComponents": ["joystick", "button", "touchpad", "status"],
+  "accessibility": {
+    "colorblindModes": true,
+    "textSize": true,
+    "slowMode": true,
+    "soundCaptions": false,
+    "noFlashing": true,
+    "noVibration": true,
+    "playableWithoutSight": false
+  },
+  "credits": "CREDITS.md"
+}
