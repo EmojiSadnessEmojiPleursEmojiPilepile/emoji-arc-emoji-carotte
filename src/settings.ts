@@ -1,3 +1,4 @@
+import { THEMES, THEME_IDS, type ThemeId } from './art/themes.ts';
 import { CONFIG } from './config.ts';
 import { MAPS } from './map.ts';
 import { DEBUFFS, POWER_IDS, type PowerId } from './powerups.ts';
@@ -23,6 +24,8 @@ export type Mode = 'rounds' | 'points';
 // Carte : un index de MAPS, la rotation (une carte après l'autre) ou le hasard à chaque manche.
 export type MapChoice = number | 'rotation' | 'random';
 export type GhostRule = 'both' | 'vote' | 'traps' | 'off';
+// Thème visuel : celui de chaque carte, ou un thème imposé pour toute la partie.
+export type ThemeChoice = ThemeId | 'map';
 
 export const SETTINGS = {
   mode: {
@@ -50,6 +53,14 @@ export const SETTINGS = {
       { value: 'random', label: { fr: 'Au hasard', en: 'Random' } },
       ...MAPS.map((map, index) => ({ value: index, label: map.name })),
     ] as SettingOption<MapChoice>[],
+    initial: 0,
+  },
+  theme: {
+    label: { fr: 'Thème', en: 'Theme' },
+    options: [
+      { value: 'map', label: { fr: 'Selon la carte', en: 'Per map' } },
+      ...THEME_IDS.map((id) => ({ value: id, label: THEMES[id].name })),
+    ] as SettingOption<ThemeChoice>[],
     initial: 0,
   },
   suddenDeath: {
@@ -154,6 +165,7 @@ export interface Rules {
   mode: Mode;
   target: number;
   map: MapChoice;
+  theme: ThemeChoice;
   suddenDeathSeconds: number;
   startArrows: number;
   runSpeed: number;
@@ -176,6 +188,7 @@ export function rulesOf(settings: Settings): Rules {
     target:
       mode === 'rounds' ? valueOf(settings, 'roundsTarget') : valueOf(settings, 'pointsTarget'),
     map: valueOf(settings, 'map'),
+    theme: valueOf(settings, 'theme'),
     suddenDeathSeconds: valueOf(settings, 'suddenDeath'),
     startArrows: valueOf(settings, 'startArrows'),
     runSpeed: (CONFIG.runSpeed * valueOf(settings, 'runSpeed')) / 100,

@@ -1,12 +1,22 @@
+import {
+  bunnySprite,
+  carrotSprite,
+  crumbleSprite,
+  levelSprite,
+  orbSprite,
+  slowSprite,
+  type Sprite,
+} from './art/sprites.ts';
+import type { ThemeId } from './art/themes.ts';
 import { CONFIG } from './config.ts';
 import { HAT_NAMES, drawHat } from './hats.ts';
 import type { Lobby, LobbyRow } from './lobby.ts';
 import type { Match } from './match.ts';
 import { POWERS } from './powerups.ts';
-import { SETTINGS, type SettingOption } from './settings.ts';
+import { SETTINGS, valueOf, type SettingOption } from './settings.ts';
 import { TEXT, powerName, type Locale } from './text.ts';
 import type { Tile } from './map.ts';
-import type { Arrow, Bunny, Crumble } from './world.ts';
+import type { Arrow, Bunny, Crumble, World } from './world.ts';
 
 // Couleurs des joueurs de la plateforme, index 0 à 7 (rouge, ambre, jaune, vert, bleu, violet, rose, argent).
 const PLAYER_COLORS = [
@@ -117,6 +127,73 @@ function setup(canvas: HTMLCanvasElement, columns: number, rows: number): Frame 
   };
 }
 
+// Dessine une image de art/sprites.ts. Les images sont faites pour une tuile en pixels entiers :
+// le rapport corrige l'écart avec la vraie taille de tuile.
+function drawSprite(
+  ctx: CanvasRenderingContext2D,
+  sprite: Sprite,
+  x: number,
+  y: number,
+  tile: number,
+) {
+  const ratio = tile / Math.max(4, Math.round(tile));
+  const { image } = sprite;
+  ctx.drawImage(
+    image,
+    x + sprite.left * ratio,
+    y + sprite.top * ratio,
+    image.width * ratio,
+    image.height * ratio,
+  );
+}
+
+// Valeur fixe entre 0 et 1 par joueur : les lapins ne bougent pas tous en même temps.
+function seedOf(id: string): number {
+  let hash = 0;
+  for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) % 1000;
+  return hash / 1000;
+}
+
+interface Pose {
+  dx: number;
+  dy: number;
+  sx: number;
+  sy: number;
+  rotate: number;
+  skew: number;
+  blink: boolean;
+}
+
+const STILL: Pose = { dx: 0, dy: 0, sx: 1, sy: 1, rotate: 0, skew: 0, blink: false };
+
+// Lapin dessiné avec son image (ou en rectangles le temps qu'elle charge).
+// La pose (en tuiles et en facteurs) donne les animations : respiration, course, saut, dash, recul.
+function drawBunnyArt(
+  frame: Frame,
+  theme: ThemeId,
+  centerX: number,
+  feet: number,
+  color: string,
+  hat: number,
+  facing: number,
+  tile: number,
+  pose: Pose = STILL,
+): void {
+  const sprite = bunnySprite(theme, color, hat, pose.blink, tile);
+  if (!sprite) {
+    drawBunnyShape(frame, centerX, feet, color, hat, facing, tile / frame.tile);
+    return;
+  }
+  const { ctx } = frame;
+  ctx.save();
+  ctx.translate(centerX + facing * pose.dx * tile, feet + pose.dy * tile);
+  ctx.rotate(facing * pose.rotate);
+  ctx.scale(facing * pose.sx, pose.sy);
+  ctx.transform(1, 0, pose.skew, 1, 0, 0);
+  drawSprite(ctx, sprite, 0, 0, tile);
+  ctx.restore();
+}
+
 // Lapin en rectangles : corps, oreilles, œil du côté du regard, chapeau.
 function drawBunnyShape(
   frame: Frame,
@@ -172,6 +249,8 @@ export function renderLobby(
   const { ctx, tile, left, top } = frame;
   const t = TEXT[options.locale];
   const scale = Math.min(options.textScale, 1.3);
+  const choice = valueOf(lobby.settings, 'theme');
+  const theme: ThemeId = choice === 'map' ? 'aero' : choice;
   const x = (column: number) => left + column * tile;
   const y = (row: number) => top + row * tile;
 
@@ -190,7 +269,16 @@ export function renderLobby(
     ctx.lineWidth = tile * 0.08;
     ctx.strokeRect(x(cardX), y(cardY), 7 * tile, 3 * tile);
     const hat = lobby.hatOf(player.id);
-    drawBunnyShape(frame, x(cardX + 1.2), y(cardY + 2.6), colorOf(player.color), hat, 1, 1.3);
+    drawBunnyArt(
+      frame,
+      theme,
+      x(cardX + 1.2),
+      y(cardY + 2.6),
+      colorOf(player.color),
+      hat,
+      1,
+      tile * 1.3,
+    );
     const size = tile * 0.45 * scale;
     text(frame, player.name, x(cardX + 2.4), y(cardY + 0.7), size, 'left');
     text(
@@ -368,7 +456,38 @@ function drawCrumble(
   ctx.stroke();
 }
 
-function drawMap(frame: Frame, match: Match, options: RenderOptions): void {
+function themeOf(match: Match): ThemeId {
+  return match.rules.theme === 'map' ? match.world.map.theme : match.rules.theme;
+}
+
+function drawMap(frame: Frame, match: Match, options: RenderOptions, theme: ThemeId): void {
+  const { ctx, tile, left, top } = frame;
+  const { map, crumbles } = match.world;
+  const level = levelSprite(map, theme, tile);
+  if (!level) {
+    drawMapShapes(frame, match, options);
+    return;
+  }
+  ctx.drawImage(level.image, left, top, map.width * tile, map.height * tile);
+  map.tiles.forEach((row, y) =>
+    row.forEach((kind, x) => {
+      if (kind !== 'crumble') return;
+      const state = crumbles.get(y * map.width + x);
+      const look = !state ? 'intact' : state.broken ? 'broken' : 'cracking';
+      const sprite = crumbleSprite(theme, look, tile);
+      // Un bloc qui casse tremble un peu, sauf avec l'option « pas d'effets clignotants ».
+      const shake =
+        look === 'cracking' && !options.noFlashing
+          ? Math.sin(performance.now() / 25) * tile * 0.04
+          : 0;
+      if (sprite) drawSprite(ctx, sprite, left + x * tile + shake, top + y * tile, tile);
+      else drawCrumble(frame, left + x * tile, top + y * tile, state, options.noFlashing);
+    }),
+  );
+}
+
+// Dessin simple de la carte, le temps que l'image du décor charge.
+function drawMapShapes(frame: Frame, match: Match, options: RenderOptions): void {
   const { ctx, tile, left, top } = frame;
   const { map, crumbles } = match.world;
   ctx.fillStyle = SKY;
@@ -396,9 +515,14 @@ function drawMap(frame: Frame, match: Match, options: RenderOptions): void {
 }
 
 // Zones qui ralentissent : un voile bleu par-dessus les lapins et les flèches qui les traversent.
-function drawSlowZones(frame: Frame, match: Match): void {
+function drawSlowZones(frame: Frame, match: Match, theme: ThemeId): void {
   const { ctx, tile, left, top } = frame;
   const { map } = match.world;
+  const layer = slowSprite(map, theme, tile);
+  if (layer) {
+    ctx.drawImage(layer.image, left, top, map.width * tile, map.height * tile);
+    return;
+  }
   ctx.fillStyle = SLOW;
   ctx.strokeStyle = SLOW_WAVE;
   ctx.lineWidth = Math.max(1, tile * 0.05);
@@ -424,10 +548,27 @@ function arrowColor(arrow: Arrow): string {
   return ARROW;
 }
 
-function drawArrows(frame: Frame, match: Match): void {
+function arrowGlow(arrow: Arrow): string | null {
+  if (arrow.state === 'hazard') return DANGER;
+  if (arrow.explosive) return '#ff8c3a';
+  if (arrow.bouncesLeft > 0) return '#7dff8a';
+  return null;
+}
+
+function drawArrows(frame: Frame, match: Match, theme: ThemeId): void {
   const { ctx, tile, left, top } = frame;
   ctx.lineWidth = Math.max(2, tile * 0.08);
   for (const arrow of match.world.arrows) {
+    const sprite = carrotSprite(theme, arrowGlow(arrow), tile);
+    if (sprite) {
+      ctx.save();
+      ctx.globalAlpha = arrow.vanish ? 0.6 : 1;
+      ctx.translate(left + arrow.x * tile, top + arrow.y * tile);
+      ctx.rotate(arrow.angle);
+      drawSprite(ctx, sprite, 0, 0, tile);
+      ctx.restore();
+      continue;
+    }
     const tipX = left + arrow.x * tile;
     const tipY = top + arrow.y * tile;
     const length = CONFIG.arrowLength * tile;
@@ -441,20 +582,26 @@ function drawArrows(frame: Frame, match: Match): void {
   ctx.globalAlpha = 1;
 }
 
-function drawItems(frame: Frame, match: Match, now: number): void {
+function drawItems(frame: Frame, match: Match, now: number, theme: ThemeId): void {
   const { ctx, tile, left, top } = frame;
   const size = CONFIG.itemSize * tile;
   // L'objet flotte doucement pour se distinguer du décor.
   const bob = Math.sin(now / 300) * 0.08 * tile;
+  const sprite = orbSprite(theme, tile);
   for (const item of match.world.items) {
     const x = left + item.x * tile - size / 2;
     const y = top + item.y * tile - size + bob - 0.1 * tile;
+    const icon = item.power ? POWERS[item.power].icon : '?';
+    if (sprite) {
+      drawSprite(ctx, sprite, x + size / 2, y + size / 2, tile);
+      text(frame, icon, x + size / 2, y + size / 2, size * 0.55);
+      continue;
+    }
     ctx.fillStyle = PANEL;
     ctx.fillRect(x, y, size, size);
     ctx.strokeStyle = GOLD;
     ctx.lineWidth = Math.max(2, tile * 0.08);
     ctx.strokeRect(x, y, size, size);
-    const icon = item.power ? POWERS[item.power].icon : '?';
     text(frame, icon, x + size / 2, y + size / 2, size * 0.7);
   }
 }
@@ -473,27 +620,98 @@ function effectIcons(bunny: Bunny): string {
   return icons.join('');
 }
 
+function poseOf(bunny: Bunny, now: number): Pose {
+  const seed = seedOf(bunny.id);
+  // Les yeux se ferment un court instant toutes les 4 secondes environ.
+  const blink = (now + seed * 4) % 4.2 > 4.05;
+  // Recul juste après un tir.
+  const recoil = Math.min(1, bunny.reload / CONFIG.shotCooldownSeconds);
+  const pose: Pose = { ...STILL, blink, dx: -0.08 * recoil };
+  if (bunny.dashTime > 0) return { ...pose, sx: 1.2, sy: 0.88, skew: -0.25 };
+  if (!bunny.onGround) {
+    // Étiré en montant, un peu moins en tombant.
+    return bunny.vy < 0 ? { ...pose, sx: 0.92, sy: 1.08 } : { ...pose, sx: 0.96, sy: 1.04 };
+  }
+  if (Math.abs(bunny.vx) > 0.5) {
+    // Course : petits bonds, écrasé à chaque appui, penché vers l'avant.
+    const hop = Math.sin(((now * 2.4 + seed) % 1) * Math.PI);
+    return {
+      ...pose,
+      dy: -0.18 * hop,
+      sx: 1 + 0.06 * (1 - hop),
+      sy: 1 - 0.08 * (1 - hop),
+      rotate: 0.1,
+    };
+  }
+  // Repos : respiration.
+  const breath = Math.sin((now + seed * 3) * ((Math.PI * 2) / 1.7));
+  return { ...pose, sx: 1 + 0.02 * breath, sy: 1 - 0.03 * breath };
+}
+
+function drawShield(frame: Frame, centerX: number, feet: number): void {
+  const { ctx, tile } = frame;
+  const cy = feet - 0.7 * tile;
+  const radius = 0.95 * tile;
+  const bubble = ctx.createRadialGradient(
+    centerX - radius * 0.3,
+    cy - radius * 0.4,
+    radius * 0.1,
+    centerX,
+    cy,
+    radius,
+  );
+  bubble.addColorStop(0, 'rgb(255 255 255 / 35%)');
+  bubble.addColorStop(0.7, 'rgb(127 220 255 / 12%)');
+  bubble.addColorStop(1, 'rgb(127 220 255 / 40%)');
+  ctx.fillStyle = bubble;
+  ctx.strokeStyle = CURSOR;
+  ctx.lineWidth = Math.max(2, tile * 0.07);
+  ctx.beginPath();
+  ctx.arc(centerX, cy, radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+}
+
 function drawBunny(
   frame: Frame,
   match: Match,
   bunny: Bunny,
   [x, y]: [number, number],
   options: RenderOptions,
+  theme: ThemeId,
 ) {
   const { ctx, tile, left, top } = frame;
   const player = match.players.get(bunny.id);
   const centerX = left + x * tile;
   const feet = top + y * tile;
-  ctx.globalAlpha = bunny.dashTime > 0 && bunny.ghostDash ? 0.5 : 1;
-  drawBunnyShape(frame, centerX, feet, colorOf(player?.color), player?.hat ?? 0, bunny.facing);
-  ctx.globalAlpha = 1;
-  if (bunny.shield) {
-    ctx.strokeStyle = CURSOR;
-    ctx.lineWidth = Math.max(2, tile * 0.08);
-    ctx.beginPath();
-    ctx.arc(centerX, feet - 0.6 * tile, 0.85 * tile, 0, Math.PI * 2);
-    ctx.stroke();
+  const color = colorOf(player?.color);
+  const hat = player?.hat ?? 0;
+  const pose = poseOf(bunny, performance.now() / 1000);
+  const ghost = bunny.dashTime > 0 && bunny.ghostDash ? 0.5 : 1;
+  // Traînée du dash : deux copies pâles derrière le lapin.
+  if (bunny.dashTime > 0) {
+    for (const [offset, alpha] of [
+      [0.7, 0.18],
+      [0.35, 0.35],
+    ] as const) {
+      ctx.globalAlpha = alpha * ghost;
+      drawBunnyArt(
+        frame,
+        theme,
+        centerX - bunny.dashDir * offset * tile,
+        feet,
+        color,
+        hat,
+        bunny.facing,
+        tile,
+        pose,
+      );
+    }
   }
+  ctx.globalAlpha = ghost;
+  drawBunnyArt(frame, theme, centerX, feet, color, hat, bunny.facing, tile, pose);
+  ctx.globalAlpha = 1;
+  if (bunny.shield) drawShield(frame, centerX, feet);
   const nameY = feet - CONFIG.player.height * tile - 1.1 * tile;
   const size = 0.45 * frame.unit * options.textScale;
   const name = player?.name ?? '';
@@ -507,20 +725,84 @@ function drawBunny(
   if (icons) text(frame, ` ${icons}`, start + nameWidth, nameY, size, 'left');
 }
 
-function drawBunnies(frame: Frame, match: Match, options: RenderOptions): void {
+// Éclatement d'un lapin éliminé : des gouttes de sa couleur s'écartent puis disparaissent.
+interface Pop {
+  x: number;
+  y: number;
+  color: string;
+  start: number;
+}
+
+const POP_SECONDS = 0.55;
+const pops = new WeakMap<World, { seen: Map<string, Pop>; active: Pop[] }>();
+
+function trackPops(match: Match, now: number): Pop[] {
+  const { world } = match;
+  let state = pops.get(world);
+  if (!state) {
+    state = { seen: new Map(), active: [] };
+    pops.set(world, state);
+  }
+  for (const bunny of world.bunnies.values()) {
+    const color = colorOf(match.players.get(bunny.id)?.color);
+    if (bunny.alive) {
+      state.seen.set(bunny.id, {
+        x: bunny.x,
+        y: bunny.y - CONFIG.player.height / 2,
+        color,
+        start: now,
+      });
+    } else {
+      const last = state.seen.get(bunny.id);
+      if (last) {
+        state.active.push({ ...last, start: now });
+        state.seen.delete(bunny.id);
+      }
+    }
+  }
+  state.active = state.active.filter((pop) => now - pop.start < POP_SECONDS);
+  return state.active;
+}
+
+function drawPops(frame: Frame, match: Match): void {
+  const { ctx, tile, left, top } = frame;
+  const now = performance.now() / 1000;
+  for (const pop of trackPops(match, now)) {
+    const age = (now - pop.start) / POP_SECONDS;
+    ctx.globalAlpha = 1 - age;
+    ctx.fillStyle = pop.color;
+    for (let i = 0; i < 8; i += 1) {
+      const angle = (i / 8) * Math.PI * 2;
+      const distance = (0.3 + age * 0.9) * tile;
+      ctx.beginPath();
+      ctx.arc(
+        left + pop.x * tile + Math.cos(angle) * distance,
+        top + pop.y * tile + Math.sin(angle) * distance,
+        tile * 0.12 * (1 - age * 0.5),
+        0,
+        Math.PI * 2,
+      );
+      ctx.fill();
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawBunnies(frame: Frame, match: Match, options: RenderOptions, theme: ThemeId): void {
   const { width, height, wrap } = match.world.map;
   for (const bunny of match.world.bunnies.values()) {
     if (!bunny.alive) continue;
     const { x, y } = bunny;
-    drawBunny(frame, match, bunny, [x, y], options);
+    drawBunny(frame, match, bunny, [x, y], options, theme);
     // Près d'un bord, le lapin apparaît aussi de l'autre côté (la carte boucle).
     if (match.world.suddenDeath) continue;
     if (wrap === 'horizontal') {
-      if (x < 1) drawBunny(frame, match, bunny, [x + width, y], options);
-      if (x > width - 1) drawBunny(frame, match, bunny, [x - width, y], options);
+      if (x < 1) drawBunny(frame, match, bunny, [x + width, y], options, theme);
+      if (x > width - 1) drawBunny(frame, match, bunny, [x - width, y], options, theme);
     } else {
-      if (y < CONFIG.player.height + 1) drawBunny(frame, match, bunny, [x, y + height], options);
-      if (y > height - 1) drawBunny(frame, match, bunny, [x, y - height], options);
+      if (y < CONFIG.player.height + 1)
+        drawBunny(frame, match, bunny, [x, y + height], options, theme);
+      if (y > height - 1) drawBunny(frame, match, bunny, [x, y - height], options, theme);
     }
   }
 }
@@ -589,14 +871,23 @@ function drawEffects(frame: Frame, match: Match, options: RenderOptions): void {
 }
 
 // Curseurs des lapins éliminés, en haut de la carte (section 11).
-function drawGhosts(frame: Frame, match: Match, options: RenderOptions): void {
+function drawGhosts(frame: Frame, match: Match, options: RenderOptions, theme: ThemeId): void {
   if (!match.rules.ghostTraps) return;
   const { ctx, tile, left, top } = frame;
   for (const [id, ghost] of match.ghosts) {
     const player = match.players.get(id);
     const x = left + ghost.x * tile;
     ctx.globalAlpha = ghost.cooldown > 0 ? 0.4 : 0.85;
-    drawBunnyShape(frame, x, top + 1.6 * tile, colorOf(player?.color), player?.hat ?? 0, 1, 0.6);
+    drawBunnyArt(
+      frame,
+      theme,
+      x,
+      top + 1.6 * tile,
+      colorOf(player?.color),
+      player?.hat ?? 0,
+      1,
+      tile * 0.6,
+    );
     ctx.globalAlpha = 1;
     if (player) text(frame, player.name, x, top + 2 * tile, 0.32 * frame.unit * options.textScale);
   }
@@ -720,14 +1011,16 @@ export function renderMatch(canvas: HTMLCanvasElement, match: Match, options: Re
   ctx.beginPath();
   ctx.rect(left, top, map.width * tile, map.height * tile);
   ctx.clip();
-  drawMap(frame, match, options);
-  drawItems(frame, match, performance.now());
-  drawArrows(frame, match);
-  drawBunnies(frame, match, options);
-  drawSlowZones(frame, match);
+  const theme = themeOf(match);
+  drawMap(frame, match, options, theme);
+  drawItems(frame, match, performance.now(), theme);
+  drawArrows(frame, match, theme);
+  drawBunnies(frame, match, options, theme);
+  drawPops(frame, match);
+  drawSlowZones(frame, match, theme);
   drawEffects(frame, match, options);
   drawSuddenDeath(frame, match);
-  drawGhosts(frame, match, options);
+  drawGhosts(frame, match, options, theme);
   ctx.restore();
   const ui = gridFrame(frame);
   drawHud(ui, match, options);

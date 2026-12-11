@@ -130,6 +130,8 @@ const PUITS = [
   '#......................................#',
 ];
 
+import type { ThemeId } from './art/themes.ts';
+
 export type Tile =
   | 'empty'
   | 'wall'
@@ -165,6 +167,8 @@ export interface GameMap {
   width: number;
   height: number;
   wrap: Wrap;
+  // Thème visuel de la carte, sauf si l'hôte en impose un autre.
+  theme: ThemeId;
   tiles: Tile[][];
   // Tuiles qui arrêtent les lapins et les flèches (murs, pics, rebonds, blocs qui s'effondrent).
   solid: boolean[][];
@@ -180,6 +184,7 @@ export function parseMap(
   rows: readonly string[] = POTAGER,
   name = { fr: 'Le Potager', en: 'The Garden' },
   wrap: Wrap = 'horizontal',
+  theme: ThemeId = 'aero',
 ): GameMap {
   const width = rows[0]?.length ?? 0;
   const spawns: Spawn[] = [];
@@ -193,16 +198,16 @@ export function parseMap(
     });
   });
   const solid = tiles.map((row) => row.map(isSolidTile));
-  return { name, width, height: rows.length, wrap, tiles, solid, spawns, itemSpawns };
+  return { name, width, height: rows.length, wrap, theme, tiles, solid, spawns, itemSpawns };
 }
 
 // Noms provisoires : MAP-06 laisse les noms et les thèmes à la direction artistique.
 export const MAPS: readonly GameMap[] = [
   parseMap(POTAGER, { fr: 'Le Potager', en: 'The Garden' }),
-  parseMap(CLAPIERS, { fr: 'Les Clapiers', en: 'The Hutches' }),
-  parseMap(TERRIER, { fr: 'Le Terrier', en: 'The Burrow' }),
+  parseMap(CLAPIERS, { fr: 'Les Clapiers', en: 'The Hutches' }, 'horizontal', 'candy'),
+  parseMap(TERRIER, { fr: 'Le Terrier', en: 'The Burrow' }, 'horizontal', 'synthwave'),
   parseMap(SERRE, { fr: 'La Serre', en: 'The Greenhouse' }),
-  parseMap(PUITS, { fr: 'Le Puits', en: 'The Well' }, 'vertical'),
+  parseMap(PUITS, { fr: 'Le Puits', en: 'The Well' }, 'vertical', 'evil'),
 ];
 
 function modulo(value: number, size: number): number {
