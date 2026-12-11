@@ -1,0 +1,40 @@
+# Publication : un tag vX.Y.Z crée la release GitHub avec l'archive game.zip.
+# La console CAPSLOCK importe cette archive depuis la dernière release (ADR-0017 de la plateforme).
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Vérifie que le tag correspond à la version du manifeste
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION=$(node -p "require('./manifest.json').version")
+          if [ "$TAG" != "v$VERSION" ]; then
+            echo "::error::Le tag $TAG ne correspond pas à la version $VERSION de manifest.json."
+            exit 1
+          fi
+      - name: Crée l'archive game.zip
+        run: zip -r game.zip manifest.json CREDITS.md dist
+      - name: Publie la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" game.zip --title "$TAG" --generate-notes
