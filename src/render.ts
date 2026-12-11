@@ -5,7 +5,8 @@ import type { Match } from './match.ts';
 import { POWERS } from './powerups.ts';
 import { SETTINGS, type SettingOption } from './settings.ts';
 import { TEXT, powerName, type Locale } from './text.ts';
-import type { Arrow, Bunny } from './world.ts';
+import type { Tile } from './map.ts';
+import type { Arrow, Bunny, Crumble } from './world.ts';
 
 // Couleurs des joueurs de la plateforme, index 0 à 7 (rouge, ambre, jaune, vert, bleu, violet, rose, argent).
 const PLAYER_COLORS = [
@@ -27,7 +28,14 @@ const DANGER = '#ff4d4d';
 const GOLD = '#ffd21f';
 const PANEL = 'rgb(11 14 28 / 80%)';
 const CURSOR = '#3fd0ff';
-// Le lobby et le HUD sont dessinés sur une grille virtuelle de 32 × 18 tuiles.
+const SPIKE = '#e6e9f2';
+const BOUNCE = '#35c2a0';
+const CRUMBLE = '#a0703c';
+const CRUMBLE_CRACKING = '#d29a55';
+const SLOW = 'rgb(63 150 255 / 30%)';
+const SLOW_WAVE = 'rgb(160 210 255 / 70%)';
+// Le lobby, le HUD et les textes sont dessinés sur une grille virtuelle de 32 × 18 tuiles :
+// leur taille ne change pas quand une carte plus grande dézoome.
 const GRID = { width: 32, height: 18 };
 
 export interface Caption {
@@ -53,6 +61,8 @@ export interface LobbyPlayer {
 interface Frame {
   ctx: CanvasRenderingContext2D;
   tile: number;
+  // Taille d'une tuile de la grille virtuelle, pour les textes.
+  unit: number;
   left: number;
   top: number;
   width: number;
@@ -99,6 +109,7 @@ function setup(canvas: HTMLCanvasElement, columns: number, rows: number): Frame 
   return {
     ctx,
     tile,
+    unit: Math.min(width / GRID.width, height / GRID.height),
     left: (width - columns * tile) / 2,
     top: (height - rows * tile) / 2,
     width,
@@ -271,20 +282,152 @@ export function renderLobby(
 
 // --- Partie ----------------------------------------------------------------------------------
 
-function drawMap(frame: Frame, match: Match): void {
+// Pics : un socle et trois pointes tournées vers la face qui tue.
+function drawSpikes(frame: Frame, x: number, y: number, kind: Tile): void {
+  const { ctx, tile } = frame;
+  ctx.fillStyle = WALL;
+  const base = tile * 0.3;
+  const triangles: [number, number][][] = [];
+  if (kind === 'spike-up') ctx.fillRect(x, y + tile - base, tile, base);
+  else if (kind === 'spike-down') ctx.fillRect(x, y, tile, base);
+  else if (kind === 'spike-left') ctx.fillRect(x + tile - base, y, base, tile);
+  else ctx.fillRect(x, y, base, tile);
+  for (let i = 0; i < 3; i += 1) {
+    const a = (i * tile) / 3;
+    const b = ((i + 1) * tile) / 3;
+    const m = (a + b) / 2;
+    if (kind === 'spike-up') {
+      triangles.push([
+        [x + a, y + tile - base],
+        [x + m, y],
+        [x + b, y + tile - base],
+      ]);
+    } else if (kind === 'spike-down') {
+      triangles.push([
+        [x + a, y + base],
+        [x + m, y + tile],
+        [x + b, y + base],
+      ]);
+    } else if (kind === 'spike-left') {
+      triangles.push([
+        [x + tile - base, y + a],
+        [x, y + m],
+        [x + tile - base, y + b],
+      ]);
+    } else {
+      triangles.push([
+        [x + base, y + a],
+        [x + tile, y + m],
+        [x + base, y + b],
+      ]);
+    }
+  }
+  ctx.fillStyle = SPIKE;
+  for (const triangle of triangles) {
+    ctx.beginPath();
+    triangle.forEach(([px, py], index) => (index === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+// Surface rebondissante : un bloc vert avec des chevrons.
+function drawBounce(frame: Frame, x: number, y: number): void {
+  const { ctx, tile } = frame;
+  ctx.fillStyle = BOUNCE;
+  ctx.fillRect(x, y, tile, tile);
+  ctx.strokeStyle = BACKGROUND;
+  ctx.lineWidth = Math.max(1, tile * 0.08);
+  for (const offset of [0.35, 0.7]) {
+    ctx.beginPath();
+    ctx.moveTo(x + tile * 0.2, y + tile * offset);
+    ctx.lineTo(x + tile * 0.5, y + tile * (offset - 0.2));
+    ctx.lineTo(x + tile * 0.8, y + tile * offset);
+    ctx.stroke();
+  }
+}
+
+// Bloc qui s'effondre : brun avec une fissure, puis seulement un contour pointillé une fois cassé.
+function drawCrumble(
+  frame: Frame,
+  x: number,
+  y: number,
+  state: Crumble | undefined,
+  noFlashing: boolean,
+): void {
+  const { ctx, tile } = frame;
+  if (state?.broken) {
+    ctx.strokeStyle = CRUMBLE;
+    ctx.setLineDash([tile * 0.15, tile * 0.15]);
+    ctx.lineWidth = Math.max(1, tile * 0.05);
+    ctx.strokeRect(x + tile * 0.05, y + tile * 0.05, tile * 0.9, tile * 0.9);
+    ctx.setLineDash([]);
+    return;
+  }
+  // Un bloc qui casse tremble un peu, sauf avec l'option « pas d'effets clignotants ».
+  const shake = state && !noFlashing ? Math.sin(performance.now() / 25) * tile * 0.04 : 0;
+  const px = x + shake;
+  ctx.fillStyle = state ? CRUMBLE_CRACKING : CRUMBLE;
+  ctx.fillRect(px, y, tile, tile);
+  ctx.strokeStyle = BACKGROUND;
+  ctx.lineWidth = Math.max(1, tile * 0.05);
+  ctx.beginPath();
+  ctx.moveTo(px + tile * 0.3, y);
+  ctx.lineTo(px + tile * 0.45, y + tile * 0.5);
+  ctx.lineTo(px + tile * 0.3, y + tile);
+  if (state) {
+    ctx.moveTo(px + tile * 0.7, y);
+    ctx.lineTo(px + tile * 0.55, y + tile * 0.6);
+    ctx.lineTo(px + tile * 0.8, y + tile);
+  }
+  ctx.stroke();
+}
+
+function drawMap(frame: Frame, match: Match, options: RenderOptions): void {
   const { ctx, tile, left, top } = frame;
-  const { map } = match.world;
+  const { map, crumbles } = match.world;
   ctx.fillStyle = SKY;
   ctx.fillRect(left, top, map.width * tile, map.height * tile);
-  map.solid.forEach((row, y) =>
-    row.forEach((solid, x) => {
-      if (!solid) return;
-      ctx.fillStyle = WALL;
-      ctx.fillRect(left + x * tile, top + y * tile, tile, tile);
-      if (!map.solid[y - 1]?.[x]) {
-        ctx.fillStyle = WALL_TOP;
-        ctx.fillRect(left + x * tile, top + y * tile, tile, tile * 0.15);
+  map.tiles.forEach((row, y) =>
+    row.forEach((kind, x) => {
+      const px = left + x * tile;
+      const py = top + y * tile;
+      if (kind === 'wall') {
+        ctx.fillStyle = WALL;
+        ctx.fillRect(px, py, tile, tile);
+        if (map.tiles[y - 1]?.[x] !== 'wall') {
+          ctx.fillStyle = WALL_TOP;
+          ctx.fillRect(px, py, tile, tile * 0.15);
+        }
+      } else if (kind.startsWith('spike')) {
+        drawSpikes(frame, px, py, kind);
+      } else if (kind === 'bounce') {
+        drawBounce(frame, px, py);
+      } else if (kind === 'crumble') {
+        drawCrumble(frame, px, py, crumbles.get(y * map.width + x), options.noFlashing);
       }
+    }),
+  );
+}
+
+// Zones qui ralentissent : un voile bleu par-dessus les lapins et les flèches qui les traversent.
+function drawSlowZones(frame: Frame, match: Match): void {
+  const { ctx, tile, left, top } = frame;
+  const { map } = match.world;
+  ctx.fillStyle = SLOW;
+  ctx.strokeStyle = SLOW_WAVE;
+  ctx.lineWidth = Math.max(1, tile * 0.05);
+  map.tiles.forEach((row, y) =>
+    row.forEach((kind, x) => {
+      if (kind !== 'slow') return;
+      const px = left + x * tile;
+      const py = top + y * tile;
+      ctx.fillRect(px, py, tile, tile);
+      ctx.beginPath();
+      ctx.moveTo(px, py + tile * 0.5);
+      ctx.quadraticCurveTo(px + tile * 0.25, py + tile * 0.35, px + tile * 0.5, py + tile * 0.5);
+      ctx.quadraticCurveTo(px + tile * 0.75, py + tile * 0.65, px + tile, py + tile * 0.5);
+      ctx.stroke();
     }),
   );
 }
@@ -345,11 +488,17 @@ function effectIcons(bunny: Bunny): string {
   return icons.join('');
 }
 
-function drawBunny(frame: Frame, match: Match, bunny: Bunny, x: number, options: RenderOptions) {
+function drawBunny(
+  frame: Frame,
+  match: Match,
+  bunny: Bunny,
+  [x, y]: [number, number],
+  options: RenderOptions,
+) {
   const { ctx, tile, left, top } = frame;
   const player = match.players.get(bunny.id);
   const centerX = left + x * tile;
-  const feet = top + bunny.y * tile;
+  const feet = top + y * tile;
   ctx.globalAlpha = bunny.dashTime > 0 && bunny.ghostDash ? 0.5 : 1;
   drawBunnyShape(frame, centerX, feet, colorOf(player?.color), player?.hat ?? 0, bunny.facing);
   ctx.globalAlpha = 1;
@@ -361,7 +510,7 @@ function drawBunny(frame: Frame, match: Match, bunny: Bunny, x: number, options:
     ctx.stroke();
   }
   const nameY = feet - CONFIG.player.height * tile - 1.1 * tile;
-  const size = 0.45 * tile * options.textScale;
+  const size = 0.45 * frame.unit * options.textScale;
   const name = player?.name ?? '';
   const icons = effectIcons(bunny);
   // Les icônes suivent le nom sur la même ligne : elles restent visibles sous le plafond.
@@ -374,14 +523,20 @@ function drawBunny(frame: Frame, match: Match, bunny: Bunny, x: number, options:
 }
 
 function drawBunnies(frame: Frame, match: Match, options: RenderOptions): void {
-  const { width } = match.world.map;
+  const { width, height, wrap } = match.world.map;
   for (const bunny of match.world.bunnies.values()) {
     if (!bunny.alive) continue;
-    drawBunny(frame, match, bunny, bunny.x, options);
+    const { x, y } = bunny;
+    drawBunny(frame, match, bunny, [x, y], options);
     // Près d'un bord, le lapin apparaît aussi de l'autre côté (la carte boucle).
     if (match.world.suddenDeath) continue;
-    if (bunny.x < 1) drawBunny(frame, match, bunny, bunny.x + width, options);
-    if (bunny.x > width - 1) drawBunny(frame, match, bunny, bunny.x - width, options);
+    if (wrap === 'horizontal') {
+      if (x < 1) drawBunny(frame, match, bunny, [x + width, y], options);
+      if (x > width - 1) drawBunny(frame, match, bunny, [x - width, y], options);
+    } else {
+      if (y < CONFIG.player.height + 1) drawBunny(frame, match, bunny, [x, y + height], options);
+      if (y > height - 1) drawBunny(frame, match, bunny, [x, y - height], options);
+    }
   }
 }
 
@@ -394,17 +549,26 @@ function drawSuddenDeath(frame: Frame, match: Match): void {
     ctx.setLineDash([tile * 0.2, tile * 0.2]);
     ctx.lineWidth = Math.max(1, tile * 0.05);
     ctx.beginPath();
-    ctx.moveTo(x, top + tile);
+    const start = world.map.wrap === 'horizontal' ? 1 : world.border;
+    ctx.moveTo(x, top + start * tile);
     ctx.lineTo(x, top + world.map.height * tile);
     ctx.stroke();
     ctx.setLineDash([]);
-    text(frame, '⚠', x, top + 1.5 * tile, tile * 0.8, 'center', DANGER);
+    text(frame, '⚠', x, top + (start + 0.5) * tile, tile * 0.8, 'center', DANGER);
   }
   if (world.border <= 0) return;
-  const width = world.border * tile;
+  const size = world.border * tile;
+  const mapWidth = world.map.width * tile;
+  const mapHeight = world.map.height * tile;
   ctx.fillStyle = 'rgb(255 77 77 / 45%)';
-  ctx.fillRect(left, top, width, world.map.height * tile);
-  ctx.fillRect(left + world.map.width * tile - width, top, width, world.map.height * tile);
+  // Sur une carte qui boucle de haut en bas, les bordures avancent depuis le haut et le bas.
+  if (world.map.wrap === 'vertical') {
+    ctx.fillRect(left, top, mapWidth, size);
+    ctx.fillRect(left, top + mapHeight - size, mapWidth, size);
+  } else {
+    ctx.fillRect(left, top, size, mapHeight);
+    ctx.fillRect(left + mapWidth - size, top, size, mapHeight);
+  }
 }
 
 function drawEffects(frame: Frame, match: Match, options: RenderOptions): void {
@@ -449,7 +613,7 @@ function drawGhosts(frame: Frame, match: Match, options: RenderOptions): void {
     ctx.globalAlpha = ghost.cooldown > 0 ? 0.4 : 0.85;
     drawBunnyShape(frame, x, top + 1.6 * tile, colorOf(player?.color), player?.hat ?? 0, 1, 0.6);
     ctx.globalAlpha = 1;
-    if (player) text(frame, player.name, x, top + 2 * tile, 0.32 * tile * options.textScale);
+    if (player) text(frame, player.name, x, top + 2 * tile, 0.32 * frame.unit * options.textScale);
   }
 }
 
@@ -478,7 +642,14 @@ function drawHud(frame: Frame, match: Match, options: RenderOptions): void {
     center = t.suddenDeathIn(remaining);
   }
   text(frame, center, frame.width / 2, y, size, 'center', world.suddenDeath ? DANGER : '#ffffff');
-  text(frame, scoreLine(match), frame.width - frame.left - frame.tile * 0.5, y, size, 'right');
+  // Avec beaucoup de joueurs, la ligne des scores rétrécit pour ne pas couvrir le texte du centre.
+  const { ctx } = frame;
+  const scores = scoreLine(match);
+  const right = frame.width - frame.left - frame.tile * 0.5;
+  ctx.font = `bold ${Math.round(size)}px system-ui, sans-serif`;
+  const space = right - (frame.width / 2 + ctx.measureText(center).width / 2 + frame.tile * 0.5);
+  const fit = Math.min(1, space / ctx.measureText(scores).width);
+  text(frame, scores, right, y, size * fit, 'right');
 }
 
 function drawVotes(frame: Frame, match: Match, options: RenderOptions): void {
@@ -545,6 +716,16 @@ function drawOverlay(frame: Frame, match: Match, options: RenderOptions): void {
   }
 }
 
+function gridFrame(frame: Frame): Frame {
+  const { unit, width, height } = frame;
+  return {
+    ...frame,
+    tile: unit,
+    left: (width - GRID.width * unit) / 2,
+    top: (height - GRID.height * unit) / 2,
+  };
+}
+
 export function renderMatch(canvas: HTMLCanvasElement, match: Match, options: RenderOptions): void {
   const { map } = match.world;
   const frame = setup(canvas, map.width, map.height);
@@ -554,16 +735,18 @@ export function renderMatch(canvas: HTMLCanvasElement, match: Match, options: Re
   ctx.beginPath();
   ctx.rect(left, top, map.width * tile, map.height * tile);
   ctx.clip();
-  drawMap(frame, match);
+  drawMap(frame, match, options);
   drawItems(frame, match, performance.now());
   drawArrows(frame, match);
   drawBunnies(frame, match, options);
+  drawSlowZones(frame, match);
   drawEffects(frame, match, options);
   drawSuddenDeath(frame, match);
   drawGhosts(frame, match, options);
   ctx.restore();
-  drawHud(frame, match, options);
-  drawVotes(frame, match, options);
-  drawCaptions(frame, options);
-  drawOverlay(frame, match, options);
+  const ui = gridFrame(frame);
+  drawHud(ui, match, options);
+  drawVotes(ui, match, options);
+  drawCaptions(ui, options);
+  drawOverlay(ui, match, options);
 }
