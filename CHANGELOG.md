@@ -4,6 +4,23 @@ Ce fichier suit le format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0
 
 ## [Non publié]
 
+## [3.0.0] - 2026-12-11
+
+### Ajouté
+
+- Surfaces : pics orientés, surfaces rebondissantes, zones lentes et blocs friables qui reviennent après 5 s.
+- Cartes qui bouclent de haut en bas. En mort subite, leurs bordures avancent depuis le haut et le bas.
+- Deux nouvelles cartes : La Serre (boucle de gauche à droite) et Le Puits (boucle de haut en bas).
+
+### Modifié
+
+- Les cartes passent de 32 × 18 à 40 × 22 tuiles : la vue est plus large. Les textes gardent leur taille.
+- Le Potager, Les Clapiers et Le Terrier sont redessinés et reçoivent des surfaces.
+
+### Corrigé
+
+- Avec beaucoup de joueurs, la ligne des scores ne couvre plus le nom de la manche.
+
 ## [2.0.0] - 2026-12-11
 
 ### Ajouté
@@ -33,6 +50,7 @@ Ce fichier suit le format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0
 - Options d'accessibilité : mode lent et taille des textes.
 - Release automatique de l'archive `game.zip` sur un tag `vX.Y.Z`.
 
-[Non publié]: https://github.com/EmojiSadnessEmojiPleursEmojiPilepile/emoji-arc-emoji-carotte/compare/v2.0.0...HEAD
+[Non publié]: https://github.com/EmojiSadnessEmojiPleursEmojiPilepile/emoji-arc-emoji-carotte/compare/v3.0.0...HEAD
+[3.0.0]: https://github.com/EmojiSadnessEmojiPleursEmojiPilepile/emoji-arc-emoji-carotte/compare/v2.0.0...v3.0.0
 [2.0.0]: https://github.com/EmojiSadnessEmojiPleursEmojiPilepile/emoji-arc-emoji-carotte/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/EmojiSadnessEmojiPleursEmojiPilepile/emoji-arc-emoji-carotte/releases/tag/v1.0.0

@@ -40,13 +40,28 @@ Un lapin éliminé a une autre manette jusqu'à la fin de la manche : un bouton 
 - Une flèche élimine le lapin qu'elle touche, y compris son tireur.
 - Une flèche tirée se plante dans le décor. Passez dessus pour la ramasser (6 flèches au plus).
 - Sauter sur la tête d'un lapin ne l'élimine pas, mais fait sauter plus haut.
-- La carte boucle de gauche à droite.
+- Chaque carte boucle de gauche à droite ou de haut en bas, jamais les deux.
 - Si tous les lapins meurent en même temps, la manche est nulle.
 - Mode manches : le premier à 5 manches gagne (réglable). Mode points : élimination +1, manche gagnée +2, bonus +1 après un rebond, en l'air ou pour deux éliminations d'un coup, −1 pour s'éliminer soi-même ; le premier à 10 gagne.
 - Des objets apparaissent au sol. Un objet donne un buff à celui qui le ramasse, ou un debuff à tous ses ennemis.
-- Après 60 s, la mort subite commence : la carte ne boucle plus, les bords avancent et des flèches tombent du plafond.
+- Après 60 s, la mort subite commence : la carte ne boucle plus, les bords avancent et des flèches tombent du plafond. Sur une carte qui boucle de haut en bas, les bords avancent depuis le haut et le bas.
 - Un lapin éliminé vote pour le prochain objet et lâche des flèches depuis le plafond. Ces flèches ne donnent de point à personne.
 - Au début de chaque manche, les joueurs au score le plus bas reçoivent un buff (rattrapage).
+
+### Surfaces
+
+| Surface               | Effet                                                                                              |
+| --------------------- | -------------------------------------------------------------------------------------------------- |
+| Pics                  | Éliminent le lapin qui touche les pointes, sans point pour personne. Les autres faces sont un mur. |
+| Surface rebondissante | Relance les lapins plus haut qu'un saut, les repousse sur les côtés et renvoie les flèches.        |
+| Zone lente            | Traversable. Les lapins et les flèches s'y déplacent deux fois moins vite.                         |
+| Bloc friable          | Casse 0,6 s après qu'un lapin s'y pose, puis revient après 5 s.                                    |
+
+Le bouclier absorbe aussi une touche des pics.
+
+### Cartes
+
+Les cartes font 40 × 22 tuiles. Le Potager, Les Clapiers, Le Terrier et La Serre bouclent de gauche à droite. Le Puits boucle de haut en bas : ses côtés sont des murs.
 
 ### Power-ups
 
@@ -90,7 +105,7 @@ Le serveur de développement transmet `/sdk/` à la console. Le code se recharge
 | --------------------------------- | ----------------------------------------------------------------- |
 | `manifest.json`                   | Manifeste du jeu lu par la console                                |
 | `src/world.ts`                    | Simulation d'une manche (sans navigateur, testée)                 |
-| `src/map.ts`                      | Les trois cartes                                                  |
+| `src/map.ts`                      | Les cinq cartes, leurs surfaces et le sens de la boucle           |
 | `src/lobby.ts`, `src/settings.ts` | Avant la partie : chapeaux et réglages de l'hôte                  |
 | `src/powerups.ts`                 | Liste des power-ups, icônes et noms                               |
 | `src/match.ts`                    | Manches, points, lapins éliminés, vote et rattrapage              |

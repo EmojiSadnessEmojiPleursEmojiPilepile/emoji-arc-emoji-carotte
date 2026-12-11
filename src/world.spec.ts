@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from './config.ts';
-import { MAPS, isSolid, parseMap } from './map.ts';
+import { MAPS, isSolid, parseMap, tileAt } from './map.ts';
 import { defaultRules, type Rules } from './settings.ts';
 import {
   createWorld,
   emptyIntent,
   givePower,
+  solidAt,
   step,
+  warn,
   type Intent,
   type World,
   type WorldEvent,
@@ -44,13 +46,13 @@ function run(world: World, seconds: number, intents: Record<string, Partial<Inte
 
 describe('carte', () => {
   it.each(MAPS.map((map) => [map.name.fr, map]))(
-    '%s : 32 × 18 tuiles, 8 lapins et 4 objets au moins posés sur un sol (MAP-03)',
+    '%s : 40 × 22 tuiles, 8 lapins et 4 objets au moins posés sur un sol (MAP-03)',
     (_, map) => {
-      expect([map.width, map.height]).toEqual([32, 18]);
+      expect([map.width, map.height]).toEqual([40, 22]);
       expect(map.spawns).toHaveLength(8);
       expect(map.itemSpawns.length).toBeGreaterThanOrEqual(4);
       for (const spawn of [...map.spawns, ...map.itemSpawns]) {
-        expect(isSolid(map, Math.floor(spawn.x), spawn.y)).toBe(true);
+        expect(tileAt(map, Math.floor(spawn.x), spawn.y)).toBe('wall');
         expect(isSolid(map, Math.floor(spawn.x), spawn.y - 1)).toBe(false);
       }
     },
@@ -422,5 +424,205 @@ describe('mort subite', () => {
     expect(events).toContainEqual(
       expect.objectContaining({ type: 'death', victim: 'a', killer: null, cause: 'hazard' }),
     );
+  });
+});
+
+describe('surfaces (v3)', () => {
+  it('un pic tue le lapin qui se pose sur ses pointes, sans point pour personne', () => {
+    const map = parseMap([
+      '################',
+      '................',
+      '..S.............',
+      '####^^##########',
+    ]);
+    const world = createWorld(map, ['a']);
+    run(world, 0.1);
+    const bunny = world.bunnies.get('a')!;
+    bunny.x = 3.5;
+    expect(deaths(run(world, 0.1))).toHaveLength(0);
+    const events = run(world, 0.5, { a: { move: 1 } });
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: 'death', victim: 'a', killer: null, cause: 'spike' }),
+    );
+  });
+
+  it('seule la face des pointes tue ; les autres faces sont un mur', () => {
+    const map = parseMap([
+      '################',
+      '................',
+      '..S.....^.....<.',
+      '################',
+    ]);
+    const world = createWorld(map, ['a']);
+    run(world, 0.1);
+    const bunny = world.bunnies.get('a')!;
+    run(world, 1, { a: { move: 1 } });
+    expect(bunny.alive).toBe(true);
+    expect(bunny.x + CONFIG.player.width / 2).toBeCloseTo(8, 5);
+    bunny.x = 12;
+    const events = run(world, 0.5, { a: { move: 1 } });
+    expect(events).toContainEqual(expect.objectContaining({ type: 'death', cause: 'spike' }));
+  });
+
+  it('le bouclier absorbe un pic et éloigne le lapin des pointes', () => {
+    const map = parseMap([
+      '################',
+      '................',
+      '..S.............',
+      '####^^##########',
+    ]);
+    const world = createWorld(map, ['a']);
+    run(world, 0.1);
+    const bunny = Object.assign(world.bunnies.get('a')!, { x: 4.5, shield: true });
+    const events = run(world, DT);
+    expect(events).toContainEqual({ type: 'shield-broken', player: 'a' });
+    expect(bunny.alive).toBe(true);
+    expect(bunny.vy).toBeLessThan(0);
+  });
+
+  it('une surface rebondissante relance le lapin plus haut qu’un saut', () => {
+    const map = parseMap([
+      '################',
+      '................',
+      '................',
+      '..S.............',
+      '####BBBB########',
+    ]);
+    const world = createWorld(map, ['a']);
+    run(world, 0.1);
+    const bunny = Object.assign(world.bunnies.get('a')!, { x: 5.5 });
+    let lowest = 0;
+    for (let i = 0; i < 30; i += 1) {
+      run(world, DT);
+      lowest = Math.min(lowest, bunny.vy);
+    }
+    expect(lowest).toBeLessThan(-CONFIG.jumpSpeed);
+  });
+
+  it('une surface rebondissante renvoie les flèches', () => {
+    const map = parseMap([
+      '################',
+      '................',
+      '..S...........B.',
+      '################',
+    ]);
+    const world = createWorld(map, ['a']);
+    run(world, 0.1);
+    world.bunnies.get('a')!.x = 9;
+    run(world, 0.2, { a: { shoot: 0 } });
+    const arrow = world.arrows[0]!;
+    expect(arrow.bounced).toBe(true);
+    expect(arrow.surfaceBounces).toBe(CONFIG.surfaceBounces - 1);
+  });
+
+  it('une zone qui ralentit divise par deux la course et le vol des flèches', () => {
+    const map = parseMap([
+      '################',
+      '................',
+      '..S..~~~~~~~~...',
+      '################',
+    ]);
+    const world = createWorld(map, ['a']);
+    run(world, 0.1);
+    const bunny = Object.assign(world.bunnies.get('a')!, { x: 7 });
+    run(world, 0.2, { a: { move: 1 } });
+    expect(bunny.x - 7).toBeCloseTo(CONFIG.runSpeed * 0.2 * CONFIG.slowZoneFactor, 1);
+    run(world, DT, { a: { shoot: 0 } });
+    const arrow = world.arrows[0]!;
+    const start = arrow.x;
+    run(world, 0.05);
+    expect(arrow.x - start).toBeLessThan(CONFIG.arrowSpeed * 0.05 * 0.6);
+  });
+
+  it('un bloc qui s’effondre casse sous le lapin, puis revient', () => {
+    const map = parseMap([
+      '################',
+      '................',
+      '..S.............',
+      '..====..........',
+      '................',
+      '................',
+      '################',
+    ]);
+    const world = createWorld(map, ['a']);
+    const bunny = world.bunnies.get('a')!;
+    run(world, CONFIG.crumbleSeconds - 0.2);
+    expect(bunny.y).toBe(3);
+    run(world, 0.6);
+    expect(solidAt(world, 2, 3)).toBe(false);
+    expect(bunny.y).toBe(6);
+    run(world, CONFIG.crumbleRespawnSeconds);
+    expect(solidAt(world, 2, 3)).toBe(true);
+  });
+});
+
+describe('carte qui boucle de haut en bas (v3)', () => {
+  const well = parseMap(
+    [
+      '#..............#',
+      '#..............#',
+      '#..S...........#',
+      '#.###..........#',
+      '#..............#',
+      '#..............#',
+    ],
+    { fr: 'Test', en: 'Test' },
+    'vertical',
+  );
+
+  it('le Puits boucle de haut en bas, les autres cartes de gauche à droite', () => {
+    expect(MAPS.map((map) => map.wrap)).toEqual([
+      'horizontal',
+      'horizontal',
+      'horizontal',
+      'horizontal',
+      'vertical',
+    ]);
+  });
+
+  it('un lapin qui tombe par le bas réapparaît en haut', () => {
+    const world = createWorld(well, ['a']);
+    const bunny = Object.assign(world.bunnies.get('a')!, { x: 8, y: 5.95, vy: 10 });
+    run(world, DT);
+    expect(bunny.y).toBeLessThan(1);
+    expect(bunny.alive).toBe(true);
+  });
+
+  it('les côtés sont des murs', () => {
+    const world = createWorld(well, ['a']);
+    run(world, 0.1);
+    const bunny = world.bunnies.get('a')!;
+    run(world, 0.5, { a: { move: -1 } });
+    expect(bunny.x - CONFIG.player.width / 2).toBeCloseTo(1, 5);
+  });
+
+  it('une flèche qui tombe sans fin disparaît après deux tours', () => {
+    const world = createWorld(well, ['a']);
+    Object.assign(world.bunnies.get('a')!, { x: 8, y: 2 });
+    run(world, DT, { a: { shoot: 2 } });
+    expect(world.arrows).toHaveLength(1);
+    run(world, 3);
+    expect(world.arrows).toHaveLength(0);
+  });
+
+  it('une flèche du haut ne refait pas le tour', () => {
+    const world = createWorld(well, []);
+    warn(world, 8, null);
+    run(world, CONFIG.hazardWarningSeconds + DT);
+    expect(world.arrows).toHaveLength(1);
+    run(world, 0.5);
+    expect(world.arrows).toHaveLength(0);
+  });
+
+  it('en mort subite, les bordures avancent depuis le haut et le bas', () => {
+    const rules: Rules = { ...defaultRules(), suddenDeathSeconds: 0.5 };
+    const world = createWorld(MAPS[4]!, ['a', 'b'], rules);
+    run(world, 0.6);
+    expect(world.suddenDeath).toBe(true);
+    world.border = 4;
+    const events = run(world, DT);
+    // Les lapins du haut du Puits (ligne 2) sont dans la bordure du haut.
+    expect(deaths(events)).toHaveLength(2);
+    expect(events).toContainEqual(expect.objectContaining({ cause: 'border' }));
   });
 });

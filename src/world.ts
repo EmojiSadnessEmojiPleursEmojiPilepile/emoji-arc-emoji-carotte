@@ -1,5 +1,5 @@
 import { CONFIG } from './config.ts';
-import { isSolid, wrapX, type GameMap, type Spawn } from './map.ts';
+import { isSolidTile, tileAt, wrapX, wrapY, type GameMap, type Spawn, type Tile } from './map.ts';
 import { ARROW_POWERS, isDebuff, pick, type ArrowPower, type PowerId } from './powerups.ts';
 import { defaultRules, type Rules } from './settings.ts';
 
@@ -57,6 +57,8 @@ export interface Bunny {
   dashDir: -1 | 1;
   dashCooldown: number;
   airDash: boolean;
+  // Poussée horizontale d'une surface rebondissante ou d'un pic, qui revient à zéro.
+  pushVx: number;
   shield: boolean;
   // Tirs restants de chaque power-up de flèches (P-06).
   arrowPowers: Partial<Record<ArrowPower, number>>;
@@ -80,12 +82,16 @@ export interface Arrow {
   age: number;
   state: ArrowState;
   bouncesLeft: number;
+  // Rebonds restants sur les surfaces rebondissantes de la carte.
+  surfaceBounces: number;
   bounced: boolean;
   explosive: boolean;
   // Disparaît à l'impact au lieu de se planter (munitions infinies, côtés du tir multiple).
   vanish: boolean;
   // Ennemis éliminés par cette flèche et son explosion.
   kills: number;
+  // Tours de la carte de haut en bas.
+  wraps: number;
 }
 
 export interface Item {
@@ -103,11 +109,17 @@ export interface Warning {
   owner: string | null;
 }
 
+// Bloc qui s'effondre : il casse après un délai, puis revient.
+export interface Crumble {
+  timer: number;
+  broken: boolean;
+}
+
 export type Effect =
   | { type: 'explosion'; x: number; y: number; age: number }
   | { type: 'trace'; points: [number, number][]; age: number };
 
-export type DeathCause = 'arrow' | 'explosion' | 'border' | 'hazard' | 'left';
+export type DeathCause = 'arrow' | 'explosion' | 'border' | 'hazard' | 'spike' | 'left';
 
 export type WorldEvent =
   | {
@@ -138,6 +150,8 @@ export interface World {
   items: Item[];
   warnings: Warning[];
   effects: Effect[];
+  // Blocs qui s'effondrent touchés, par numéro de case (ligne × largeur + colonne).
+  crumbles: Map<number, Crumble>;
   nextId: number;
   // Secondes de jeu dans la manche.
   time: number;
@@ -169,6 +183,7 @@ export function createWorld(
     items: [],
     warnings: [],
     effects: [],
+    crumbles: new Map(),
     nextId: 1,
     time: 0,
     itemTimer: CONFIG.firstItemSeconds,
@@ -196,6 +211,7 @@ export function createWorld(
       dashDir: 1,
       dashCooldown: 0,
       airDash: true,
+      pushVx: 0,
       shield: false,
       arrowPowers: {},
       timers: { infinite: 0, dizzy: 0, reverseShot: 0, slow: 0 },
@@ -205,10 +221,21 @@ export function createWorld(
   return world;
 }
 
-// Écart horizontal le plus court entre deux positions, en tenant compte de la boucle.
-export function wrappedDelta(map: GameMap, from: number, to: number): number {
+function modulo(value: number, size: number): number {
+  return ((value % size) + size) % size;
+}
+
+// Écart le plus court entre deux positions, en tenant compte de la boucle de la carte.
+export function deltaX(map: GameMap, from: number, to: number): number {
+  if (map.wrap !== 'horizontal') return to - from;
   const half = map.width / 2;
-  return wrapX(map, to - from + half) - half;
+  return modulo(to - from + half, map.width) - half;
+}
+
+export function deltaY(map: GameMap, from: number, to: number): number {
+  if (map.wrap !== 'vertical') return to - from;
+  const half = map.height / 2;
+  return modulo(to - from + half, map.height) - half;
 }
 
 export function aliveBunnies(world: World): Bunny[] {
@@ -219,27 +246,75 @@ function maxArrows(world: World): number {
   return Math.max(CONFIG.maxArrows, world.rules.startArrows);
 }
 
-// En mort subite, la carte ne boucle plus (SD-01) : les côtés deviennent solides.
-function solidAt(world: World, column: number, row: number): boolean {
-  if (world.suddenDeath && (column < 0 || column >= world.map.width)) return true;
-  return isSolid(world.map, column, row);
+function cellKey(map: GameMap, column: number, row: number): number {
+  return modulo(row, map.height) * map.width + modulo(column, map.width);
 }
 
-function wrapIfLooping(world: World, x: number): number {
+// En mort subite, la carte ne boucle plus (SD-01) : tout ce qui sort de la carte devient solide.
+export function tileOf(world: World, column: number, row: number): Tile {
+  const { map } = world;
+  const outside = column < 0 || column >= map.width || row < 0 || row >= map.height;
+  if (world.suddenDeath && outside) return 'wall';
+  return tileAt(map, column, row);
+}
+
+export function solidAt(world: World, column: number, row: number): boolean {
+  const tile = tileOf(world, column, row);
+  if (tile === 'crumble') return !world.crumbles.get(cellKey(world.map, column, row))?.broken;
+  return isSolidTile(tile);
+}
+
+function wrapXIf(world: World, x: number): number {
   return world.suddenDeath ? x : wrapX(world.map, x);
 }
 
-function boxTouchesSolid(world: World, left: number, top: number, right: number, bottom: number) {
+function wrapYIf(world: World, y: number): number {
+  return world.suddenDeath ? y : wrapY(world.map, y);
+}
+
+// Cases touchées par un rectangle, avec leurs coordonnées non bouclées.
+function cellsOf(left: number, top: number, right: number, bottom: number): [number, number][] {
+  const cells: [number, number][] = [];
   for (let row = Math.floor(top + EPSILON); row <= Math.floor(bottom - EPSILON); row += 1) {
     for (let col = Math.floor(left + EPSILON); col <= Math.floor(right - EPSILON); col += 1) {
-      if (solidAt(world, col, row)) return true;
+      cells.push([col, row]);
     }
   }
-  return false;
+  return cells;
+}
+
+function boxTouchesSolid(world: World, left: number, top: number, right: number, bottom: number) {
+  return cellsOf(left, top, right, bottom).some(([col, row]) => solidAt(world, col, row));
+}
+
+function boxTouchesTile(
+  world: World,
+  tile: Tile,
+  left: number,
+  top: number,
+  right: number,
+  bottom: number,
+): boolean {
+  return cellsOf(left, top, right, bottom).some(([col, row]) => tileOf(world, col, row) === tile);
 }
 
 function bunnyOverlapsSolid(world: World, bunny: Bunny): boolean {
   return boxTouchesSolid(world, bunny.x - W / 2, bunny.y - H, bunny.x + W / 2, bunny.y);
+}
+
+function inSlowZone(world: World, bunny: Bunny): boolean {
+  return boxTouchesTile(world, 'slow', bunny.x - W / 2, bunny.y - H, bunny.x + W / 2, bunny.y);
+}
+
+// Un bloc qui s'effondre commence à casser dès qu'un lapin se pose dessus.
+function touchCrumbles(world: World, left: number, right: number, row: number): void {
+  for (const [col] of cellsOf(left, row, right, row + 1)) {
+    if (tileOf(world, col, row) !== 'crumble') continue;
+    const key = cellKey(world.map, col, row);
+    if (!world.crumbles.has(key)) {
+      world.crumbles.set(key, { timer: CONFIG.crumbleSeconds, broken: false });
+    }
+  }
 }
 
 // Dash fantôme (MV-05) : le dash traverse un mur seulement s'il fait 1 tuile d'épaisseur.
@@ -263,6 +338,10 @@ function moveHorizontally(world: World, bunny: Bunny, dt: number): void {
     bunny.x = dir > 0 ? col - W / 2 : col + 1 + W / 2;
     // Un dash qui rencontre un mur s'arrête devant (MV-04).
     bunny.dashTime = 0;
+    // Une surface rebondissante repousse le lapin.
+    if (boxTouchesTile(world, 'bounce', col, top, col + 1, bunny.y)) {
+      bunny.pushVx = -dir * CONFIG.bouncePush;
+    }
     return;
   }
   bunny.x = next;
@@ -277,17 +356,24 @@ function moveVertically(world: World, bunny: Bunny, dt: number): void {
     const row = Math.floor(next - EPSILON);
     if (boxTouchesSolid(world, left, row, right, row + 1) && row >= Math.floor(bunny.y - EPSILON)) {
       bunny.y = row;
-      bunny.vy = 0;
-      bunny.onGround = true;
       bunny.airJumps = 1;
       bunny.airDash = true;
+      touchCrumbles(world, left, right, row);
+      // Une surface rebondissante relance le lapin plus haut qu'un saut.
+      if (boxTouchesTile(world, 'bounce', left, row, right, row + 1)) {
+        bunny.vy = -CONFIG.bounceSpeed;
+        return;
+      }
+      bunny.vy = 0;
+      bunny.onGround = true;
       return;
     }
   } else {
     const row = Math.floor(next - H + EPSILON);
     if (boxTouchesSolid(world, left, row, right, row + 1)) {
       bunny.y = row + 1 + H;
-      bunny.vy = 0;
+      const bounce = boxTouchesTile(world, 'bounce', left, row, right, row + 1);
+      bunny.vy = bounce ? CONFIG.bounceSpeed / 3 : 0;
       return;
     }
   }
@@ -300,7 +386,7 @@ function leaveWall(world: World, bunny: Bunny): void {
   const start = bunny.x;
   for (const dir of [bunny.dashDir, -bunny.dashDir]) {
     for (let d = 0.05; d <= 1.5; d += 0.05) {
-      bunny.x = wrapIfLooping(world, start + dir * d);
+      bunny.x = wrapXIf(world, start + dir * d);
       if (!bunnyOverlapsSolid(world, bunny)) return;
     }
   }
@@ -323,10 +409,12 @@ function newArrow(world: World, arrow: Partial<Arrow> & Pick<Arrow, 'x' | 'y' | 
     age: 0,
     state: 'flying',
     bouncesLeft: 0,
+    surfaceBounces: CONFIG.surfaceBounces,
     bounced: false,
     explosive: false,
     vanish: false,
     kills: 0,
+    wraps: 0,
     ...arrow,
   };
 }
@@ -363,8 +451,8 @@ function shoot(world: World, bunny: Bunny, shot: Direction | 'facing', events: W
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
     const arrow = newArrow(world, {
-      x: wrapIfLooping(world, bunny.x + cos * 0.5),
-      y: bunny.y - H / 2 + sin * 0.5,
+      x: wrapXIf(world, bunny.x + cos * 0.5),
+      y: wrapYIf(world, bunny.y - H / 2 + sin * 0.5),
       vx: cos * CONFIG.arrowSpeed,
       vy: sin * CONFIG.arrowSpeed,
       owner: bunny.id,
@@ -413,28 +501,34 @@ function tickTimers(bunny: Bunny, dt: number): void {
   timers.dizzy = Math.max(0, timers.dizzy - dt);
   timers.reverseShot = Math.max(0, timers.reverseShot - dt);
   timers.slow = Math.max(0, timers.slow - dt);
+  // La poussée revient à zéro à vitesse constante.
+  const decay = (CONFIG.bouncePush / CONFIG.bouncePushSeconds) * dt;
+  bunny.pushVx = Math.sign(bunny.pushVx) * Math.max(0, Math.abs(bunny.pushVx) - decay);
 }
 
 function moveBunny(world: World, bunny: Bunny, intent: Intent, dt: number): void {
   tickTimers(bunny, dt);
+  // Dans une zone qui ralentit, le temps du lapin passe moins vite.
+  const local = inSlowZone(world, bunny) ? dt * CONFIG.slowZoneFactor : dt;
   if (bunny.dashTime > 0) {
     bunny.vx = bunny.dashDir * CONFIG.dashSpeed;
     bunny.vy = 0;
-    moveHorizontally(world, bunny, dt);
-    bunny.x = wrapIfLooping(world, bunny.x);
-    bunny.dashTime = Math.max(0, bunny.dashTime - dt);
+    moveHorizontally(world, bunny, local);
+    bunny.x = wrapXIf(world, bunny.x);
+    bunny.dashTime = Math.max(0, bunny.dashTime - local);
     if (bunny.dashTime === 0) leaveWall(world, bunny);
     return;
   }
-  const move = (bunny.timers.dizzy > 0 ? -intent.move : intent.move) as Intent['move'];
+  const move = bunny.timers.dizzy > 0 ? -intent.move : intent.move;
   const slow = bunny.timers.slow > 0 ? CONFIG.slowFactor : 1;
-  bunny.vx = move * world.rules.runSpeed * slow;
-  bunny.vy = Math.min(CONFIG.maxFallSpeed, bunny.vy + CONFIG.gravity * dt);
-  moveHorizontally(world, bunny, dt);
-  bunny.x = wrapIfLooping(world, bunny.x);
+  bunny.vx = move * world.rules.runSpeed * slow + bunny.pushVx;
+  bunny.vy = Math.min(CONFIG.maxFallSpeed, bunny.vy + CONFIG.gravity * local);
+  moveHorizontally(world, bunny, local);
+  bunny.x = wrapXIf(world, bunny.x);
   const previousFeet = bunny.y;
-  moveVertically(world, bunny, dt);
+  moveVertically(world, bunny, local);
   stomp(world, bunny, previousFeet);
+  bunny.y = wrapYIf(world, bunny.y);
 }
 
 // Atterrir sur la tête d'un autre lapin : pas d'élimination, un saut plus haut (R-05).
@@ -443,7 +537,7 @@ function stomp(world: World, bunny: Bunny, previousFeet: number): void {
   for (const other of aliveBunnies(world)) {
     if (other === bunny) continue;
     const head = other.y - H;
-    const close = Math.abs(wrappedDelta(world.map, bunny.x, other.x)) < W;
+    const close = Math.abs(deltaX(world.map, bunny.x, other.x)) < W;
     if (close && previousFeet <= head + EPSILON && bunny.y >= head) {
       bunny.y = head;
       bunny.vy = -CONFIG.stompBounceSpeed * world.rules.jumpScale;
@@ -455,11 +549,49 @@ function stomp(world: World, bunny: Bunny, previousFeet: number): void {
   }
 }
 
+function overlap(a1: number, a2: number, b1: number, b2: number): number {
+  return Math.min(a2, b2) - Math.max(a1, b1);
+}
+
+// Pics (v3) : seule la face des pointes tue ; les autres faces sont un mur.
+function spikeContact(world: World, bunny: Bunny): Tile | null {
+  const reach = CONFIG.spikeContact;
+  const left = bunny.x - W / 2;
+  const right = bunny.x + W / 2;
+  const top = bunny.y - H;
+  const bottom = bunny.y;
+  for (const [col, row] of cellsOf(left - reach, top - reach, right + reach, bottom + reach)) {
+    const tile = tileOf(world, col, row);
+    const acrossX = overlap(left, right, col, col + 1) > reach;
+    const acrossY = overlap(top, bottom, row, row + 1) > reach;
+    if (tile === 'spike-up' && acrossX && Math.abs(bottom - row) <= reach) return tile;
+    if (tile === 'spike-down' && acrossX && Math.abs(top - (row + 1)) <= reach) return tile;
+    if (tile === 'spike-left' && acrossY && Math.abs(right - col) <= reach) return tile;
+    if (tile === 'spike-right' && acrossY && Math.abs(left - (col + 1)) <= reach) return tile;
+  }
+  return null;
+}
+
+function checkSpikes(world: World, bunny: Bunny, events: WorldEvent[]): void {
+  const spike = spikeContact(world, bunny);
+  if (!spike) return;
+  if (bunny.shield) {
+    // Le bouclier absorbe la touche et éloigne le lapin des pointes.
+    bunny.shield = false;
+    events.push({ type: 'shield-broken', player: bunny.id });
+    if (spike === 'spike-up') bunny.vy = -CONFIG.jumpSpeed;
+    else if (spike === 'spike-down') bunny.vy = CONFIG.bounceSpeed / 3;
+    else bunny.pushVx = (spike === 'spike-left' ? -1 : 1) * CONFIG.bouncePush;
+    return;
+  }
+  // Une mort sur un pic ne donne de point à personne.
+  kill(world, bunny, null, 'spike', events);
+}
+
 function insideBunny(world: World, bunny: Bunny, x: number, y: number, margin = 0): boolean {
+  const dy = deltaY(world.map, bunny.y, y);
   return (
-    Math.abs(wrappedDelta(world.map, bunny.x, x)) <= W / 2 + margin &&
-    y >= bunny.y - H - margin &&
-    y <= bunny.y + margin
+    Math.abs(deltaX(world.map, bunny.x, x)) <= W / 2 + margin && dy >= -H - margin && dy <= margin
   );
 }
 
@@ -524,10 +656,11 @@ function explode(world: World, arrow: Arrow, events: WorldEvent[]): void {
   events.push({ type: 'explosion' });
   // L'explosion touche tous les lapins à portée, tireur compris.
   for (const bunny of aliveBunnies(world)) {
-    const dx = wrappedDelta(world.map, arrow.x, bunny.x);
-    const dy = bunny.y - H / 2 - arrow.y;
-    if (Math.hypot(dx, dy) <= CONFIG.explosionRadius)
+    const dx = deltaX(world.map, arrow.x, bunny.x);
+    const dy = deltaY(world.map, arrow.y, bunny.y - H / 2);
+    if (Math.hypot(dx, dy) <= CONFIG.explosionRadius) {
       strike(world, bunny, arrow, 'explosion', events);
+    }
   }
 }
 
@@ -558,7 +691,7 @@ function hitBunny(world: World, arrow: Arrow, victim: Bunny, events: WorldEvent[
 }
 
 // Rebond sur le décor : la composante qui entre dans le mur s'inverse.
-function bounce(world: World, arrow: Arrow, nextX: number, nextY: number): void {
+function reflect(world: World, arrow: Arrow, nextX: number, nextY: number): void {
   const hitX = solidAt(world, Math.floor(nextX), Math.floor(arrow.y));
   const hitY = solidAt(world, Math.floor(arrow.x), Math.floor(nextY));
   if (hitX) arrow.vx = -arrow.vx;
@@ -567,9 +700,25 @@ function bounce(world: World, arrow: Arrow, nextX: number, nextY: number): void 
     arrow.vx = -arrow.vx;
     arrow.vy = -arrow.vy;
   }
-  arrow.bouncesLeft -= 1;
   arrow.bounced = true;
   arrow.angle = Math.atan2(arrow.vy, arrow.vx);
+}
+
+// Une flèche en vol ou qui tombe rebondit sur une surface rebondissante, sinon sur un power-up.
+function tryBounce(world: World, arrow: Arrow, nextX: number, nextY: number): boolean {
+  const moving = arrow.state === 'flying' || arrow.state === 'dropping';
+  const tile = tileOf(world, Math.floor(nextX), Math.floor(nextY));
+  if (moving && tile === 'bounce' && arrow.surfaceBounces > 0) {
+    arrow.surfaceBounces -= 1;
+    reflect(world, arrow, nextX, nextY);
+    return true;
+  }
+  if (arrow.state === 'flying' && arrow.bouncesLeft > 0) {
+    arrow.bouncesLeft -= 1;
+    reflect(world, arrow, nextX, nextY);
+    return true;
+  }
+  return false;
 }
 
 function victimAt(world: World, arrow: Arrow, x: number, y: number, ownerSafe: boolean) {
@@ -578,21 +727,36 @@ function victimAt(world: World, arrow: Arrow, x: number, y: number, ownerSafe: b
   );
 }
 
+// Ramène la flèche dans la carte sur l'axe qui boucle. Renvoie false si elle doit disparaître.
+function wrapArrow(world: World, arrow: Arrow, x: number, y: number): [number, number] | null {
+  const { map } = world;
+  if (world.suddenDeath || map.wrap === 'horizontal') return [wrapXIf(world, x), y];
+  if (y >= 0 && y < map.height) return [x, y];
+  // Une flèche du plafond ne refait pas le tour ; une flèche qui tourne trop longtemps disparaît.
+  if (arrow.state === 'hazard') return null;
+  arrow.wraps += 1;
+  if (arrow.wraps > CONFIG.maxVerticalWraps) return null;
+  return [x, wrapY(map, y)];
+}
+
 // Flèche hit-scan : pas de gravité ni de temps de trajet. Elle reste à son point d'impact.
 function traceHitscan(world: World, arrow: Arrow, events: WorldEvent[]): void {
   const stepLength = 0.1;
-  const speed = Math.hypot(arrow.vx, arrow.vy);
   const points: [number, number][] = [[arrow.x, arrow.y]];
   let travelled = 0;
   while (travelled < CONFIG.hitscanRange) {
-    const nextX = wrapIfLooping(world, arrow.x + (arrow.vx / speed) * stepLength);
-    const nextY = arrow.y + (arrow.vy / speed) * stepLength;
+    const speed = Math.hypot(arrow.vx, arrow.vy);
+    const rawX = arrow.x + (arrow.vx / speed) * stepLength;
+    const rawY = arrow.y + (arrow.vy / speed) * stepLength;
+    const next = wrapArrow(world, arrow, rawX, rawY);
+    if (!next) {
+      arrow.state = 'gone';
+      break;
+    }
+    const [nextX, nextY] = next;
     if (solidAt(world, Math.floor(nextX), Math.floor(nextY))) {
       points.push([arrow.x, arrow.y]);
-      if (arrow.bouncesLeft > 0) {
-        bounce(world, arrow, nextX, nextY);
-        continue;
-      }
+      if (tryBounce(world, arrow, nextX, nextY)) continue;
       impact(world, arrow, events);
       break;
     }
@@ -614,24 +778,30 @@ function traceHitscan(world: World, arrow: Arrow, events: WorldEvent[]): void {
   if (arrow.state !== 'gone') world.arrows.push(arrow);
 }
 
+function arrowInSlowZone(world: World, arrow: Arrow): boolean {
+  return tileOf(world, Math.floor(arrow.x), Math.floor(arrow.y)) === 'slow';
+}
+
 function moveArrow(world: World, arrow: Arrow, dt: number, events: WorldEvent[]): void {
   const steps = 2;
-  const step = dt / steps;
   for (let i = 0; i < steps; i += 1) {
+    // Dans une zone qui ralentit, le temps de la flèche passe moins vite.
+    const step = (dt / steps) * (arrowInSlowZone(world, arrow) ? CONFIG.slowZoneFactor : 1);
     const gravity =
       arrow.state === 'dropping'
         ? CONFIG.gravity
         : arrow.state === 'hazard'
           ? 0
           : CONFIG.arrowGravity;
-    arrow.vy += gravity * step;
-    const x = wrapIfLooping(world, arrow.x + arrow.vx * step);
-    const y = arrow.y + arrow.vy * step;
+    arrow.vy = Math.min(arrow.vy + gravity * step, CONFIG.arrowSpeed * 1.5);
+    const next = wrapArrow(world, arrow, arrow.x + arrow.vx * step, arrow.y + arrow.vy * step);
+    if (!next) {
+      arrow.state = 'gone';
+      return;
+    }
+    const [x, y] = next;
     if (solidAt(world, Math.floor(x), Math.floor(y))) {
-      if (arrow.state === 'flying' && arrow.bouncesLeft > 0) {
-        bounce(world, arrow, x, y);
-        continue;
-      }
+      if (tryBounce(world, arrow, x, y)) continue;
       // La flèche reste plantée là où elle touche (R-03).
       if (arrow.state === 'flying') arrow.angle = Math.atan2(arrow.vy, arrow.vx);
       impact(world, arrow, events);
@@ -664,6 +834,34 @@ function pickUpArrows(world: World, events: WorldEvent[]): void {
     events.push({ type: 'pickup', player: bunny.id });
     return false;
   });
+}
+
+// Blocs qui s'effondrent : ils cassent après le délai, puis reviennent quand la case est libre.
+function updateCrumbles(world: World, dt: number): void {
+  const { map } = world;
+  for (const [key, crumble] of world.crumbles) {
+    crumble.timer -= dt;
+    if (crumble.timer > 0) continue;
+    const col = key % map.width;
+    const row = Math.floor(key / map.width);
+    if (!crumble.broken) {
+      crumble.broken = true;
+      crumble.timer = CONFIG.crumbleRespawnSeconds;
+      // Les flèches plantées dans le bloc tombent.
+      for (const arrow of world.arrows) {
+        const inside =
+          arrow.state === 'stuck' && cellKey(map, Math.floor(arrow.x), Math.floor(arrow.y)) === key;
+        if (inside) arrow.state = 'dropping';
+      }
+      continue;
+    }
+    const occupied = aliveBunnies(world).some(
+      (bunny) =>
+        overlap(bunny.x - W / 2, bunny.x + W / 2, col, col + 1) > 0 &&
+        overlap(bunny.y - H, bunny.y, row, row + 1) > 0,
+    );
+    if (!occupied) world.crumbles.delete(key);
+  }
 }
 
 function applyDebuff(bunny: Bunny, power: PowerId): void {
@@ -722,9 +920,15 @@ function pickUpItems(world: World, events: WorldEvent[]): void {
   });
 }
 
-// Pose un marqueur : une flèche tombe du plafond à cet endroit après l'alerte (SD-02).
+// Pose un marqueur : une flèche tombe du haut de la carte à cet endroit après l'alerte (SD-02).
 export function warn(world: World, x: number, owner: string | null): void {
   world.warnings.push({ x: wrapX(world.map, x), timer: CONFIG.hazardWarningSeconds, owner });
+}
+
+// Hauteur de départ des flèches qui tombent : sous le plafond, ou sous la bordure du haut.
+function hazardStart(world: World): number {
+  if (world.map.wrap === 'horizontal') return 1.05;
+  return (world.suddenDeath ? world.border : 0) + 0.05;
 }
 
 function dropHazards(world: World, dt: number): void {
@@ -734,7 +938,7 @@ function dropHazards(world: World, dt: number): void {
     world.arrows.push(
       newArrow(world, {
         x: warning.x,
-        y: 1.05,
+        y: hazardStart(world),
         vy: CONFIG.hazardSpeed,
         owner: null,
         state: 'hazard',
@@ -745,6 +949,7 @@ function dropHazards(world: World, dt: number): void {
 }
 
 // Mort subite (section 5) : bordures mortelles et flèches qui tombent au-dessus des lapins.
+// Sur une carte qui boucle de haut en bas, les bordures avancent depuis le haut et le bas.
 function updateSuddenDeath(world: World, dt: number, events: WorldEvent[]): void {
   if (!world.suddenDeath) {
     if (world.time < world.rules.suddenDeathSeconds) return;
@@ -752,14 +957,14 @@ function updateSuddenDeath(world: World, dt: number, events: WorldEvent[]): void
     world.hazardTimer = CONFIG.hazardWarningSeconds;
     events.push({ type: 'sudden-death' });
   }
-  const { width } = world.map;
-  world.border = Math.min(
-    (width - CONFIG.borderMinGap) / 2,
-    world.border + CONFIG.borderSpeed * dt,
-  );
+  const { map } = world;
+  const vertical = map.wrap === 'vertical';
+  const size = vertical ? map.height : map.width;
+  world.border = Math.min((size - CONFIG.borderMinGap) / 2, world.border + CONFIG.borderSpeed * dt);
   for (const bunny of aliveBunnies(world)) {
+    const position = vertical ? bunny.y - H / 2 : bunny.x;
     // Une élimination par une bordure ne donne de point à personne (SD-04).
-    if (bunny.x < world.border || bunny.x > width - world.border) {
+    if (position < world.border || position > size - world.border) {
       kill(world, bunny, null, 'border', events);
     }
   }
@@ -780,6 +985,7 @@ export function step(world: World, intents: ReadonlyMap<string, Intent>, dt: num
   }
   for (const bunny of aliveBunnies(world)) {
     moveBunny(world, bunny, intents.get(bunny.id) ?? emptyIntent(), dt);
+    checkSpikes(world, bunny, events);
   }
   for (const arrow of world.arrows) {
     arrow.age += dt;
@@ -789,6 +995,7 @@ export function step(world: World, intents: ReadonlyMap<string, Intent>, dt: num
   pickUpItems(world, events);
   spawnItems(world, dt, events);
   dropHazards(world, dt);
+  updateCrumbles(world, dt);
   updateSuddenDeath(world, dt, events);
   for (const effect of world.effects) effect.age += dt;
   world.effects = world.effects.filter((effect) => effect.age < EFFECT_SECONDS);

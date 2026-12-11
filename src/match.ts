@@ -209,7 +209,9 @@ export class Match {
       }
     }
     for (const ghost of this.ghosts.values()) {
-      ghost.x = wrapX(this.map, ghost.x + ghost.move * CONFIG.ghostCursorSpeed * dt);
+      const x = wrapX(this.map, ghost.x + ghost.move * CONFIG.ghostCursorSpeed * dt);
+      // Sur une carte qui boucle de haut en bas, le curseur reste entre les deux côtés.
+      ghost.x = Math.min(this.map.width - 0.5, Math.max(0.5, x));
       ghost.cooldown = Math.max(0, ghost.cooldown - dt);
     }
   }
