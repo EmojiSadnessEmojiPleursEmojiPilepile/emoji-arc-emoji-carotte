@@ -4,6 +4,20 @@ Ce fichier suit le format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0
 
 ## [Non publié]
 
+### Ajouté
+
+- Écran d'avant-partie sur la TV : chaque joueur choisit un chapeau (deux joueurs n'ont jamais le même) et se déclare prêt.
+- Réglages de l'hôte : mode, objectif, carte, mort subite, flèches au départ, vitesse de course, hauteur de saut, vitesse du jeu, fréquence des objets, rattrapage, rôle des lapins éliminés et power-ups activés.
+- Mode points : élimination +1, manche gagnée +2, bonus après un rebond, en l'air ou pour une élimination multiple, −1 pour s'éliminer soi-même.
+- Dash avec un bouton « Dash » : 3 tuiles, 1 s de recharge, un seul en l'air.
+- Objets au sol et 11 power-ups : bouclier, flèches explosives, rebondissantes et éclair, tir multiple, munitions infinies, dash fantôme ; vertige, tir inversé, lenteur et retrait pour les ennemis.
+- Rattrapage : un buff pour les joueurs au score le plus bas au début de chaque manche.
+- Mort subite : la boucle s'arrête, des bordures mortelles avancent et des flèches tombent au-dessus des lapins après une alerte.
+- Lapins éliminés : ils votent pour le prochain objet et lâchent des flèches depuis le plafond, avec une recharge.
+- Deux nouvelles cartes : Les Clapiers et Le Terrier. Le Potager reçoit des points d'apparition d'objets.
+- Sous-titres des événements importants sur la TV ; effets actifs affichés sur la TV et sur le téléphone, avec une icône et un texte.
+- Option « pas d'effets clignotants » : les explosions n'ont plus de flash plein.
+
 ## [1.0.0] - 2026-12-11
 
 ### Ajouté
