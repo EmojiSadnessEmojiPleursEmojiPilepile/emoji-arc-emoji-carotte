@@ -4,6 +4,8 @@ Ce fichier suit le format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0
 
 ## [Non publié]
 
+## [2.0.0] - 2026-12-11
+
 ### Ajouté
 
 - Écran d'avant-partie sur la TV : chaque joueur choisit un chapeau (deux joueurs n'ont jamais le même) et se déclare prêt.
@@ -31,5 +33,6 @@ Ce fichier suit le format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0
 - Options d'accessibilité : mode lent et taille des textes.
 - Release automatique de l'archive `game.zip` sur un tag `vX.Y.Z`.
 
-[Non publié]: https://github.com/EmojiSadnessEmojiPleursEmojiPilepile/emoji-arc-emoji-carotte/compare/v1.0.0...HEAD
+[Non publié]: https://github.com/EmojiSadnessEmojiPleursEmojiPilepile/emoji-arc-emoji-carotte/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/EmojiSadnessEmojiPleursEmojiPilepile/emoji-arc-emoji-carotte/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/EmojiSadnessEmojiPleursEmojiPilepile/emoji-arc-emoji-carotte/releases/tag/v1.0.0
