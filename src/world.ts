@@ -283,8 +283,51 @@ function cellsOf(left: number, top: number, right: number, bottom: number): [num
   return cells;
 }
 
+// Partie solide d'une case : la case entière, ou la moitié côté socle pour un pic.
+type Box = [left: number, top: number, right: number, bottom: number];
+
+function solidBox(world: World, col: number, row: number): Box | null {
+  if (!solidAt(world, col, row)) return null;
+  const depth = CONFIG.spikeDepth;
+  switch (tileOf(world, col, row)) {
+    case 'spike-up':
+      return [col, row + 1 - depth, col + 1, row + 1];
+    case 'spike-down':
+      return [col, row, col + 1, row + depth];
+    case 'spike-left':
+      return [col + 1 - depth, row, col + 1, row + 1];
+    case 'spike-right':
+      return [col, row, col + depth, row + 1];
+    default:
+      return [col, row, col + 1, row + 1];
+  }
+}
+
+interface Hit {
+  box: Box;
+  tile: Tile;
+}
+
+function solidHits(world: World, left: number, top: number, right: number, bottom: number): Hit[] {
+  const hits: Hit[] = [];
+  for (const [col, row] of cellsOf(left, top, right, bottom)) {
+    const box = solidBox(world, col, row);
+    if (!box) continue;
+    if (overlap(left, right, box[0], box[2]) <= EPSILON) continue;
+    if (overlap(top, bottom, box[1], box[3]) <= EPSILON) continue;
+    hits.push({ box, tile: tileOf(world, col, row) });
+  }
+  return hits;
+}
+
 function boxTouchesSolid(world: World, left: number, top: number, right: number, bottom: number) {
-  return cellsOf(left, top, right, bottom).some(([col, row]) => solidAt(world, col, row));
+  return solidHits(world, left, top, right, bottom).length > 0;
+}
+
+// Pour les flèches : un point est-il dans la partie solide de sa case ?
+function solidPoint(world: World, x: number, y: number): boolean {
+  const box = solidBox(world, Math.floor(x), Math.floor(y));
+  return box !== null && x >= box[0] && x < box[2] && y >= box[1] && y < box[3];
 }
 
 function boxTouchesTile(
@@ -327,24 +370,30 @@ function canPhase(world: World, bunny: Bunny, column: number, dir: number): bool
 function moveHorizontally(world: World, bunny: Bunny, dt: number): void {
   if (bunny.vx === 0) return;
   const next = bunny.x + bunny.vx * dt;
-  const top = bunny.y - H;
   const dir = bunny.vx > 0 ? 1 : -1;
-  const col = dir > 0 ? Math.floor(next + W / 2 - EPSILON) : Math.floor(next - W / 2 + EPSILON);
-  if (boxTouchesSolid(world, col, top, col + 1, bunny.y)) {
-    if (canPhase(world, bunny, col, dir)) {
-      bunny.x = next;
-      return;
-    }
-    bunny.x = dir > 0 ? col - W / 2 : col + 1 + W / 2;
-    // Un dash qui rencontre un mur s'arrête devant (MV-04).
-    bunny.dashTime = 0;
-    // Une surface rebondissante repousse le lapin.
-    if (boxTouchesTile(world, 'bounce', col, top, col + 1, bunny.y)) {
-      bunny.pushVx = -dir * CONFIG.bouncePush;
-    }
+  const front = bunny.x + (dir * W) / 2;
+  // Seuls les obstacles devant le lapin l'arrêtent, pas ceux qu'il traverse déjà (dash fantôme).
+  const hits = solidHits(world, next - W / 2, bunny.y - H, next + W / 2, bunny.y).filter(
+    ({ box }) => (dir > 0 ? box[0] >= front - EPSILON : box[2] <= front + EPSILON),
+  );
+  if (hits.length === 0) {
+    bunny.x = next;
     return;
   }
-  bunny.x = next;
+  const edge =
+    dir > 0
+      ? Math.min(...hits.map(({ box }) => box[0]))
+      : Math.max(...hits.map(({ box }) => box[2]));
+  const col = dir > 0 ? Math.floor(edge + EPSILON) : Math.floor(edge - EPSILON);
+  if (canPhase(world, bunny, col, dir)) {
+    bunny.x = next;
+    return;
+  }
+  bunny.x = edge - (dir * W) / 2;
+  // Un dash qui rencontre un mur s'arrête devant (MV-04).
+  bunny.dashTime = 0;
+  // Une surface rebondissante repousse le lapin.
+  if (hits.some(({ tile }) => tile === 'bounce')) bunny.pushVx = -dir * CONFIG.bouncePush;
 }
 
 function moveVertically(world: World, bunny: Bunny, dt: number): void {
@@ -353,14 +402,18 @@ function moveVertically(world: World, bunny: Bunny, dt: number): void {
   const right = bunny.x + W / 2;
   bunny.onGround = false;
   if (bunny.vy >= 0) {
-    const row = Math.floor(next - EPSILON);
-    if (boxTouchesSolid(world, left, row, right, row + 1) && row >= Math.floor(bunny.y - EPSILON)) {
-      bunny.y = row;
+    // Seul un sol sous les pieds arrête la chute, pas un obstacle que le lapin traverse déjà.
+    const hits = solidHits(world, left, bunny.y - H, right, next).filter(
+      ({ box }) => box[1] >= bunny.y - EPSILON,
+    );
+    if (hits.length > 0) {
+      const ground = Math.min(...hits.map(({ box }) => box[1]));
+      bunny.y = ground;
       bunny.airJumps = 1;
       bunny.airDash = true;
-      touchCrumbles(world, left, right, row);
+      touchCrumbles(world, left, right, Math.floor(ground + EPSILON));
       // Une surface rebondissante relance le lapin plus haut qu'un saut.
-      if (boxTouchesTile(world, 'bounce', left, row, right, row + 1)) {
+      if (hits.some(({ box, tile }) => tile === 'bounce' && box[1] === ground)) {
         bunny.vy = -CONFIG.bounceSpeed;
         return;
       }
@@ -369,10 +422,14 @@ function moveVertically(world: World, bunny: Bunny, dt: number): void {
       return;
     }
   } else {
-    const row = Math.floor(next - H + EPSILON);
-    if (boxTouchesSolid(world, left, row, right, row + 1)) {
-      bunny.y = row + 1 + H;
-      const bounce = boxTouchesTile(world, 'bounce', left, row, right, row + 1);
+    const head = bunny.y - H;
+    const hits = solidHits(world, left, next - H, right, bunny.y).filter(
+      ({ box }) => box[3] <= head + EPSILON,
+    );
+    if (hits.length > 0) {
+      const ceiling = Math.max(...hits.map(({ box }) => box[3]));
+      bunny.y = ceiling + H;
+      const bounce = hits.some(({ box, tile }) => tile === 'bounce' && box[3] === ceiling);
       bunny.vy = bounce ? CONFIG.bounceSpeed / 3 : 0;
       return;
     }
@@ -562,12 +619,15 @@ function spikeContact(world: World, bunny: Bunny): Tile | null {
   const bottom = bunny.y;
   for (const [col, row] of cellsOf(left - reach, top - reach, right + reach, bottom + reach)) {
     const tile = tileOf(world, col, row);
-    const acrossX = overlap(left, right, col, col + 1) > reach;
-    const acrossY = overlap(top, bottom, row, row + 1) > reach;
-    if (tile === 'spike-up' && acrossX && Math.abs(bottom - row) <= reach) return tile;
-    if (tile === 'spike-down' && acrossX && Math.abs(top - (row + 1)) <= reach) return tile;
-    if (tile === 'spike-left' && acrossY && Math.abs(right - col) <= reach) return tile;
-    if (tile === 'spike-right' && acrossY && Math.abs(left - (col + 1)) <= reach) return tile;
+    if (!tile.startsWith('spike')) continue;
+    const box = solidBox(world, col, row);
+    if (!box) continue;
+    const acrossX = overlap(left, right, box[0], box[2]) > reach;
+    const acrossY = overlap(top, bottom, box[1], box[3]) > reach;
+    if (tile === 'spike-up' && acrossX && Math.abs(bottom - box[1]) <= reach) return tile;
+    if (tile === 'spike-down' && acrossX && Math.abs(top - box[3]) <= reach) return tile;
+    if (tile === 'spike-left' && acrossY && Math.abs(right - box[0]) <= reach) return tile;
+    if (tile === 'spike-right' && acrossY && Math.abs(left - box[2]) <= reach) return tile;
   }
   return null;
 }
@@ -692,8 +752,8 @@ function hitBunny(world: World, arrow: Arrow, victim: Bunny, events: WorldEvent[
 
 // Rebond sur le décor : la composante qui entre dans le mur s'inverse.
 function reflect(world: World, arrow: Arrow, nextX: number, nextY: number): void {
-  const hitX = solidAt(world, Math.floor(nextX), Math.floor(arrow.y));
-  const hitY = solidAt(world, Math.floor(arrow.x), Math.floor(nextY));
+  const hitX = solidPoint(world, nextX, arrow.y);
+  const hitY = solidPoint(world, arrow.x, nextY);
   if (hitX) arrow.vx = -arrow.vx;
   if (hitY) arrow.vy = -arrow.vy;
   if (!hitX && !hitY) {
@@ -754,7 +814,7 @@ function traceHitscan(world: World, arrow: Arrow, events: WorldEvent[]): void {
       break;
     }
     const [nextX, nextY] = next;
-    if (solidAt(world, Math.floor(nextX), Math.floor(nextY))) {
+    if (solidPoint(world, nextX, nextY)) {
       points.push([arrow.x, arrow.y]);
       if (tryBounce(world, arrow, nextX, nextY)) continue;
       impact(world, arrow, events);
@@ -800,7 +860,7 @@ function moveArrow(world: World, arrow: Arrow, dt: number, events: WorldEvent[])
       return;
     }
     const [x, y] = next;
-    if (solidAt(world, Math.floor(x), Math.floor(y))) {
+    if (solidPoint(world, x, y)) {
       if (tryBounce(world, arrow, x, y)) continue;
       // La flèche reste plantée là où elle touche (R-03).
       if (arrow.state === 'flying') arrow.angle = Math.atan2(arrow.vy, arrow.vx);

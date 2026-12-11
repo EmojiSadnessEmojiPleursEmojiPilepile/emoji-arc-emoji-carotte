@@ -282,53 +282,38 @@ export function renderLobby(
 
 // --- Partie ----------------------------------------------------------------------------------
 
-// Pics : un socle et trois pointes tournées vers la face qui tue.
+const SPIKE_TURN: Record<string, number> = {
+  'spike-up': 0,
+  'spike-right': Math.PI / 2,
+  'spike-down': Math.PI,
+  'spike-left': -Math.PI / 2,
+};
+
+// Pics : un socle et trois pointes sur la moitié de la case côté socle, tournés vers la face qui tue.
 function drawSpikes(frame: Frame, x: number, y: number, kind: Tile): void {
   const { ctx, tile } = frame;
+  const depth = CONFIG.spikeDepth * tile;
+  const base = depth * 0.3;
+  ctx.save();
+  // Dessin dans le repère « pointes vers le haut », centré sur la case, puis tourné.
+  ctx.translate(x + tile / 2, y + tile / 2);
+  ctx.rotate(SPIKE_TURN[kind] ?? 0);
+  const bottom = tile / 2;
+  const tip = bottom - depth;
   ctx.fillStyle = WALL;
-  const base = tile * 0.3;
-  const triangles: [number, number][][] = [];
-  if (kind === 'spike-up') ctx.fillRect(x, y + tile - base, tile, base);
-  else if (kind === 'spike-down') ctx.fillRect(x, y, tile, base);
-  else if (kind === 'spike-left') ctx.fillRect(x + tile - base, y, base, tile);
-  else ctx.fillRect(x, y, base, tile);
-  for (let i = 0; i < 3; i += 1) {
-    const a = (i * tile) / 3;
-    const b = ((i + 1) * tile) / 3;
-    const m = (a + b) / 2;
-    if (kind === 'spike-up') {
-      triangles.push([
-        [x + a, y + tile - base],
-        [x + m, y],
-        [x + b, y + tile - base],
-      ]);
-    } else if (kind === 'spike-down') {
-      triangles.push([
-        [x + a, y + base],
-        [x + m, y + tile],
-        [x + b, y + base],
-      ]);
-    } else if (kind === 'spike-left') {
-      triangles.push([
-        [x + tile - base, y + a],
-        [x, y + m],
-        [x + tile - base, y + b],
-      ]);
-    } else {
-      triangles.push([
-        [x + base, y + a],
-        [x + tile, y + m],
-        [x + base, y + b],
-      ]);
-    }
-  }
+  ctx.fillRect(-tile / 2, bottom - base, tile, base);
   ctx.fillStyle = SPIKE;
-  for (const triangle of triangles) {
+  for (let i = 0; i < 3; i += 1) {
+    const a = -tile / 2 + (i * tile) / 3;
+    const b = a + tile / 3;
     ctx.beginPath();
-    triangle.forEach(([px, py], index) => (index === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+    ctx.moveTo(a, bottom - base);
+    ctx.lineTo((a + b) / 2, tip);
+    ctx.lineTo(b, bottom - base);
     ctx.closePath();
     ctx.fill();
   }
+  ctx.restore();
 }
 
 // Surface rebondissante : un bloc vert avec des chevrons.

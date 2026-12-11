@@ -77,6 +77,8 @@ export const CONFIG = {
   // Surfaces (v3).
   // Distance sous laquelle un lapin touche la face d'un pic, en tuiles.
   spikeContact: 0.05,
+  // Épaisseur d'un pic, côté socle : le reste de la case est vide.
+  spikeDepth: 0.5,
   // Vitesse donnée par une surface rebondissante : au-dessus, le lapin monte plus haut qu'un saut.
   bounceSpeed: 30,
   // Poussée sur le côté d'une surface rebondissante, puis durée pour revenir à zéro.

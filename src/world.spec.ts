@@ -474,10 +474,49 @@ describe('surfaces (v3)', () => {
     const world = createWorld(map, ['a']);
     run(world, 0.1);
     const bunny = Object.assign(world.bunnies.get('a')!, { x: 4.5, shield: true });
-    const events = run(world, DT);
-    expect(events).toContainEqual({ type: 'shield-broken', player: 'a' });
+    // Le lapin tombe d'une demi-tuile avant de toucher les pointes.
+    let broken = false;
+    for (let i = 0; i < 30 && !broken; i += 1) {
+      broken = step(world, new Map(), DT).some((event) => event.type === 'shield-broken');
+    }
+    expect(broken).toBe(true);
     expect(bunny.alive).toBe(true);
     expect(bunny.vy).toBeLessThan(0);
+  });
+
+  it('un pic n’occupe que la moitié de sa case, côté socle', () => {
+    const map = parseMap([
+      '################',
+      '................',
+      '..S.............',
+      '####^###########',
+    ]);
+    const world = createWorld(map, ['a']);
+    run(world, 0.1);
+    const bunny = Object.assign(world.bunnies.get('a')!, { x: 4.5 });
+    // Le lapin descend dans le creux : il touche les pointes à mi-case.
+    const events = run(world, 0.3);
+    expect(deaths(events)).toHaveLength(1);
+    expect(bunny.y).toBeCloseTo(3.5, 1);
+  });
+
+  it('une flèche passe dans la moitié vide d’un pic', () => {
+    const map = parseMap([
+      '################',
+      '................',
+      '..S.....v.......',
+      '................',
+      '################',
+    ]);
+    const world = createWorld(map, ['a']);
+    run(world, 0.1);
+    // Les pointes vers le bas occupent le haut de la case (y de 2 à 2,5) ; la flèche passe en dessous.
+    Object.assign(world.bunnies.get('a')!, { x: 6, y: 3.4 });
+    run(world, DT, { a: { shoot: 0 } });
+    const arrow = world.arrows[0]!;
+    expect(arrow.y).toBeGreaterThan(2.5);
+    run(world, 0.15);
+    expect(arrow.x).toBeGreaterThan(9);
   });
 
   it('une surface rebondissante relance le lapin plus haut qu’un saut', () => {
