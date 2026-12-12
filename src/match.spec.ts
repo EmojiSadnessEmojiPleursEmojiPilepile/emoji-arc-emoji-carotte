@@ -149,10 +149,10 @@ describe('match en points', () => {
   });
 
   it('une mort sur un pic ne donne de point à personne', () => {
-    // Les Clapiers ont des pics au sol, colonnes 10 à 13.
+    // Les Clapiers ont des pics au sol (ligne 27), colonnes 7 à 10.
     const match = new Match(players('a', 'b'), { ...points, map: 1 });
     advance(match, CONFIG.introSeconds + 0.1);
-    Object.assign(match.world.bunnies.get('a')!, { x: 11.5, y: 20.5, vy: 0 });
+    Object.assign(match.world.bunnies.get('a')!, { x: 9, y: 26.5, vy: 0 });
     const events = advance(match, 0.3);
     expect(events).toContainEqual(expect.objectContaining({ type: 'death', cause: 'spike' }));
     expect(match.scores.get('a')).toBe(0);

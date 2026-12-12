@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { Lobby } from './lobby.ts';
+import { MAPS } from './map.ts';
 import { POWER_IDS } from './powerups.ts';
-import { defaultRules, defaultSettings, rulesOf, valueOf, visibleSettings } from './settings.ts';
+import {
+  SETTINGS,
+  defaultRules,
+  defaultSettings,
+  rulesOf,
+  valueOf,
+  visibleSettings,
+} from './settings.ts';
 
 describe('réglages', () => {
   it('reprennent les valeurs par défaut du GDD', () => {
@@ -42,6 +50,16 @@ describe('réglages', () => {
     settings.choices.jumpHeight = 3;
     expect(valueOf(settings, 'jumpHeight')).toBe(150);
     expect(rulesOf(settings).jumpScale).toBeCloseTo(Math.sqrt(1.5), 5);
+  });
+});
+
+describe('thèmes', () => {
+  it('chaque carte a son thème, que l’hôte peut remplacer', () => {
+    expect(MAPS.map((map) => map.theme)).toEqual(['aero', 'candy', 'synthwave', 'aero', 'evil']);
+    const settings = defaultSettings();
+    expect(rulesOf(settings).theme).toBe('map');
+    settings.choices.theme = SETTINGS.theme.options.findIndex((option) => option.value === 'evil');
+    expect(rulesOf(settings).theme).toBe('evil');
   });
 });
 
@@ -99,10 +117,17 @@ describe('avant la partie', () => {
   it('l’hôte lance la partie quand tous les autres joueurs sont prêts', () => {
     const value = lobby();
     value.cursor = value.rows().length - 1;
-    expect(value.input('host', 'confirm', 'host', connected)).toBe(false);
+    expect(value.input('host', 'confirm', 'host', connected)).toBe(null);
     value.input('b', 'confirm', 'host', connected);
     value.input('c', 'confirm', 'host', connected);
-    expect(value.input('host', 'confirm', 'host', connected)).toBe(true);
+    expect(value.input('host', 'confirm', 'host', connected)).toBe('start');
+  });
+
+  it('l’hôte ouvre l’éditeur de cartes', () => {
+    const value = lobby();
+    value.cursor = value.rows().findIndex((row) => row.type === 'editor');
+    expect(value.input('b', 'confirm', 'host', connected)).toBe(null);
+    expect(value.input('host', 'confirm', 'host', connected)).toBe('editor');
   });
 
   it('un joueur parti libère son chapeau', () => {

@@ -240,6 +240,7 @@ export class Match {
     const choice = this.rules.map;
     if (choice === 'random') return pick(MAPS, this.#random);
     if (choice === 'rotation') return MAPS[(round - 1) % MAPS.length]!;
+    if (typeof choice === 'object') return choice;
     return MAPS[choice] ?? MAPS[0]!;
   }
 

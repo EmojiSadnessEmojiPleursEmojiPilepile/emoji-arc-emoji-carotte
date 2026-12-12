@@ -4,6 +4,45 @@ Ce fichier suit le format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0
 
 ## [Non publié]
 
+## [4.0.0] - 2026-12-12
+
+### Ajouté
+
+- Décors rendus en 3D avec Blender pour les 4 thèmes : un paysage de fond par thème, murs en gelée d'un seul bloc, pics, surfaces rebondissantes, grillage, zones lentes translucides, blocs friables et motif de mort subite.
+- Icônes des 12 power-ups en confiserie, dans les bulles, au-dessus des lapins et dans les colonnes des joueurs.
+- Explosion en boule de sucre animée, bouclier en bulle et éclair lumineux des flèches éclair.
+- Lapins en bonbon gélifié rendus en 3D avec Blender : 24 images par couleur (repos, course, saut, dash, élimination, tir dans 5 directions).
+- Couvre-chefs en confiserie (réglisse, guimauve, caramel, sucre d'orge…), carottes gélifiées, bulles de power-up et éclats de bonbon, rendus avec Blender.
+- Quatre thèmes visuels : Gelée Aero, Bonbon pastel, Synthwave et Evil. Chaque carte a le sien.
+- Réglage « Thème » : l'hôte peut imposer un thème pour toute la partie.
+- Animations des lapins : respiration, course, saut et atterrissage, dash avec traînée, tir tourné vers la cible, apparition avec étincelles, élimination en éclats de bonbon.
+- Carottes : traînée de sucre en vol, vibration une fois plantées.
+- Power-up « Flèches pièges » : 3 tirs qui traversent les murs et ne sortent pas du carquois.
+- Surface « grillage » : elle arrête les lapins et laisse passer les flèches. Ajoutée aux Clapiers, au Terrier et à La Serre.
+- Murs de mort subite texturés selon le thème, avec un bord net.
+- En mort subite, chaque lapin reçoit une flèche toutes les 3 s.
+- Manettes en paysage seulement : la plateforme verrouille l'orientation.
+- En jeu, la manette n'a plus de bandeau de texte. La télé montre l'état de chaque joueur dans deux colonnes, à gauche et à droite de la carte : lapin, points, carottes, effets. La carte prend toute la hauteur de l'écran.
+- Manette de l'éditeur sur 3 lignes : « Tester » et « Quitter » au-dessus du joystick, « Poser » et « Effacer » côte à côte.
+- Éditeur de cartes : curseurs au joystick, choix du bloc, pose, effacement et partie de test. Pendant le test, le bouton « ✏️ Éditeur » de l'hôte ramène à l'éditeur.
+
+### Modifié
+
+- Les pics n'occupent plus qu'une demi-tuile, collés au mur voisin, sans socle : collisions et dessin. Les flèches passent dans la moitié vide.
+- Les flèches qui tombent du plafond (pièges des lapins éliminés, mort subite) traversent les murs.
+- Les cartes passent au format 5:4 et grandissent : 35 × 28 (Le Potager, Les Clapiers, Le Puits) et 40 × 32 (Le Terrier, La Serre).
+- Les murs voisins forment un seul bloc, sans espace entre eux.
+- Les lapins et les carottes sont 1,5 fois plus grands, avec leur zone de touche. Un lapin fait 1,2 × 1,65 tuile ; la portée de l'explosion passe à 2,4 tuiles.
+- Un tir à l'horizontale part 8° vers le haut, et les carottes tombent un peu moins vite (gravité de 36 à 30) : elles vont plus loin.
+- La zone de tir reconnaît 16 directions (secteurs de 22,5°) au lieu de 8. Les 8 boutons de l'option d'accessibilité ne changent pas.
+- Un objet sur deux montre son power-up dans la bulle ; les autres restent mystère (« ? »).
+- Période de grâce : un saut depuis le sol reste possible 0,1 s après avoir quitté un bord.
+- Le bouton « Dash » de la manette est grisé pendant sa recharge.
+- Les cartes sont adaptées aux lapins plus grands : passages de 2 cases de large et de haut au moins.
+- Les cartes sont reprises pour supprimer les endroits inaccessibles et les pièges sans sortie. Elles ont des formes plus variées : planches fines, rebords, escaliers flottants, plateformes en T, îlots, jardinières en U, étagères en grillage, épines sous une plateforme.
+- Au repos, le lapin alterne ses deux images de respiration.
+- Les 5 cartes sont redessinées : murs épais pour se cacher, murs et plafonds rebondissants pour les tirs en ricochet, ponts et trappes friables au-dessus de pics, tremplins, grillages et zones lentes. Chaque carte garde 8 apparitions, au moins 4 objets et quelques murs de 1 tuile.
+
 ## [3.0.0] - 2026-12-11
 
 ### Ajouté
@@ -50,7 +89,8 @@ Ce fichier suit le format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0
 - Options d'accessibilité : mode lent et taille des textes.
 - Release automatique de l'archive `game.zip` sur un tag `vX.Y.Z`.
 
-[Non publié]: https://github.com/EmojiSadnessEmojiPleursEmojiPilepile/emoji-arc-emoji-carotte/compare/v3.0.0...HEAD
+[Non publié]: https://github.com/EmojiSadnessEmojiPleursEmojiPilepile/emoji-arc-emoji-carotte/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/EmojiSadnessEmojiPleursEmojiPilepile/emoji-arc-emoji-carotte/compare/v3.0.0...v4.0.0
 [3.0.0]: https://github.com/EmojiSadnessEmojiPleursEmojiPilepile/emoji-arc-emoji-carotte/compare/v2.0.0...v3.0.0
 [2.0.0]: https://github.com/EmojiSadnessEmojiPleursEmojiPilepile/emoji-arc-emoji-carotte/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/EmojiSadnessEmojiPleursEmojiPilepile/emoji-arc-emoji-carotte/releases/tag/v1.0.0
