@@ -34,7 +34,15 @@ export interface Theme {
   carrotGlow: string | null;
   // Décor et surfaces.
   bg: (d: Defs, w: number, h: number) => string;
-  wall: (d: Defs, x: number, y: number, w: number, h: number) => string;
+  // Murs : les murs voisins forment un seul bloc (voir walls() dans pieces.ts).
+  wall: {
+    fill: Stop[];
+    stroke: string;
+    width: number;
+    gloss: { color: string; opacity: number };
+    // Détails d'un rectangle de murs ; openBelow(i) : rien sous sa i-ème colonne.
+    deco: (x: number, y: number, w: number, h: number, openBelow: (i: number) => boolean) => string;
+  };
   spike: { fill: Stop[]; stroke: string | null; glow: string | null };
   bounce: {
     fill: Stop[];
@@ -62,6 +70,9 @@ export interface Theme {
     wafer: boolean;
   };
   item: { ring: string; tint: string };
+  mesh: { frame: string; wire: string; glow: string | null };
+  // Murs de mort subite : motif d'une tuile (100 × 100), répété, et couleur du bord.
+  border: { pattern: (d: Defs) => string; edge: string };
 }
 
 // --- Éléments de décor ---------------------------------------------------------------------------
@@ -117,6 +128,16 @@ function bat(x: number, y: number, s: number): string {
   return `<path transform="translate(${x} ${y}) scale(${s})" d="M0 0 q-10 -12 -24 -6 q8 3 10 9 q5 -7 14 -5 q9 -2 14 5 q2 -6 10 -9 q-14 -6 -24 6Z" fill="#000"/><circle cx="${x - 2 * s}" cy="${y - s}" r="${1.1 * s}" fill="#ff2030"/><circle cx="${x + 2 * s}" cy="${y - s}" r="${1.1 * s}" fill="#ff2030"/>`;
 }
 
+// Bandes en diagonale qui se raccordent d'une tuile à l'autre (période 50).
+function stripes(color: string, opacity = 1): string {
+  let out = '';
+  for (let k = -2; k <= 2; k += 1) {
+    const x = k * 50;
+    out += `<path d="M${x} 0 L${x + 25} 0 L${x + 125} 100 L${x + 100} 100Z" fill="${color}" opacity="${opacity}"/>`;
+  }
+  return out;
+}
+
 // --- Thèmes --------------------------------------------------------------------------------------
 
 const aero: Theme = {
@@ -164,13 +185,17 @@ const aero: Theme = {
     ]);
     return `<rect width="${w}" height="${h}" fill="${sky}"/><circle cx="${w * 0.82}" cy="${h * 0.16}" r="${h * 0.42}" fill="${sun}"/>${cloud(w * 0.08, h * 0.2, 1.3 * k, '#fff', 0.9)}${cloud(w * 0.42, h * 0.12, 0.9 * k, '#fff', 0.75)}${cloud(w * 0.6, h * 0.32, 1.1 * k, '#fff', 0.6)}<ellipse cx="${w * 0.25}" cy="${h * 1.02}" rx="${w * 0.45}" ry="${h * 0.42}" fill="${hillB}"/><ellipse cx="${w * 0.78}" cy="${h * 1.08}" rx="${w * 0.5}" ry="${h * 0.45}" fill="${hillA}"/><path d="M${w * 0.42} ${h * 0.7} Q${w * 0.72} ${h * 0.6} ${w} ${h * 0.68}" fill="none" stroke="#fff" stroke-width="${10 * k}" opacity=".35" stroke-linecap="round"/>${bubbles(w, h, Math.round((14 * w) / 2000), 7, k, '#ffffff')}`;
   },
-  wall(d, x, y, w, h) {
-    const f = d.lin([
+  wall: {
+    fill: [
       [0, '#8fe8ff'],
       [0.45, '#2bb0e8'],
       [1, '#0a64a3'],
-    ]);
-    return `<rect x="${x + 2}" y="${y + 2}" width="${w - 4}" height="${h - 4}" rx="20" fill="${f}" stroke="#064b7c" stroke-width="4"/><rect x="${x + 14}" y="${y + 9}" width="${w - 28}" height="${Math.min(20, h * 0.22)}" rx="10" fill="#fff" opacity=".55"/><circle cx="${x + w - 22}" cy="${y + h - 20}" r="5" fill="#fff" opacity=".35"/>`;
+    ],
+    stroke: '#064b7c',
+    width: 4,
+    gloss: { color: '#ffffff', opacity: 0.55 },
+    deco: (x, y, w, h) =>
+      `<circle cx="${x + w - 22}" cy="${y + h - 20}" r="5" fill="#fff" opacity=".35"/>`,
   },
   spike: {
     fill: [
@@ -211,6 +236,12 @@ const aero: Theme = {
     wafer: false,
   },
   item: { ring: '#ffffff', tint: '#7fdcff' },
+  mesh: { frame: '#0a64a3', wire: '#d8f8ff', glow: null },
+  border: {
+    pattern: () =>
+      `<rect width="100" height="100" fill="#d8142e"/>${stripes('#ff6a7e', 0.7)}<circle cx="30" cy="62" r="9" fill="#fff" opacity=".35"/><circle cx="72" cy="24" r="5" fill="#fff" opacity=".45"/><circle cx="78" cy="80" r="3" fill="#fff" opacity=".4"/>`,
+    edge: '#ffffff',
+  },
 };
 
 const synthwave: Theme = {
@@ -287,13 +318,17 @@ const synthwave: Theme = {
       [0.98, 50],
     ])}<rect y="${horizon}" width="${w}" height="${h - horizon}" fill="#12032a"/>${grid}<line x1="0" y1="${horizon}" x2="${w}" y2="${horizon}" stroke="#ff9be6" stroke-width="${4 * k}"/>${palm(w * 0.06, horizon + 10 * k, 0.9 * k, '#0d0221')}${palm(w * 0.94, horizon + 10 * k, -0.8 * k, '#0d0221')}`;
   },
-  wall(d, x, y, w, h) {
-    const f = d.lin([
+  wall: {
+    fill: [
       [0, '#4a2a8a'],
       [0.5, '#22104a'],
       [1, '#0d0624'],
-    ]);
-    return `<rect x="${x + 2}" y="${y + 2}" width="${w - 4}" height="${h - 4}" rx="20" fill="${f}" stroke="#ff4fd8" stroke-width="3.5"/><rect x="${x + 14}" y="${y + 9}" width="${w - 28}" height="${Math.min(18, h * 0.2)}" rx="9" fill="#7ff6ff" opacity=".35"/><circle cx="${x + w - 22}" cy="${y + h - 20}" r="4" fill="#7ff6ff" opacity=".7"/>`;
+    ],
+    stroke: '#ff4fd8',
+    width: 3.5,
+    gloss: { color: '#7ff6ff', opacity: 0.35 },
+    deco: (x, y, w, h) =>
+      `<circle cx="${x + w - 22}" cy="${y + h - 20}" r="4" fill="#7ff6ff" opacity=".7"/>`,
   },
   spike: {
     fill: [
@@ -335,6 +370,12 @@ const synthwave: Theme = {
     wafer: false,
   },
   item: { ring: '#7ff6ff', tint: '#ff4fd8' },
+  mesh: { frame: '#ff4fd8', wire: '#7ff6ff', glow: '#36e0ff' },
+  border: {
+    pattern: () =>
+      '<rect width="100" height="100" fill="#2a0640"/><path d="M50 0 V100 M0 50 H100" stroke="#7ff6ff" stroke-width="2" opacity=".35"/><path d="M0 0 H100 M0 100 H100 M0 0 V100 M100 0 V100" stroke="#ff4fd8" stroke-width="6"/><circle cx="50" cy="50" r="4" fill="#ff9be6"/>',
+    edge: '#7ff6ff',
+  },
 };
 
 const evil: Theme = {
@@ -394,20 +435,26 @@ const evil: Theme = {
     ]);
     return `<rect width="${w}" height="${h}" fill="${sky}"/>${stars(w, h * 0.4, Math.round((25 * w) / 2000), 9, k)}<circle cx="${mx}" cy="${my}" r="${r + 80 * k}" fill="#ff0020" opacity=".3" filter="${d.blur(40 * k)}"/><circle cx="${mx}" cy="${my}" r="${r}" fill="${moon}"/>${veins}<ellipse cx="${mx}" cy="${my}" rx="${16 * k}" ry="${88 * k}" fill="#000"/><ellipse cx="${mx - 30 * k}" cy="${my - 50 * k}" rx="${26 * k}" ry="${12 * k}" transform="rotate(-30 ${mx - 30 * k} ${my - 50 * k})" fill="#fff" opacity=".35"/>${bat(w * 0.32, h * 0.18, 2.2 * k)}${bat(w * 0.45, h * 0.1, 1.6 * k)}${bat(w * 0.58, h * 0.22, 1.9 * k)}<path d="M0 ${h * 0.7} C${w * 0.15} ${h * 0.6} ${w * 0.3} ${h * 0.66} ${w * 0.45} ${h * 0.62} C${w * 0.62} ${h * 0.57} ${w * 0.8} ${h * 0.66} ${w} ${h * 0.6} L${w} ${h} L0 ${h}Z" fill="#120003"/>${deadTree(w * 0.06, h * 0.72, 1.6 * k)}${deadTree(w * 0.56, h * 0.64, 1.1 * k)}${deadTree(w * 0.93, h * 0.66, 1.3 * k)}<rect y="${h * 0.55}" width="${w}" height="${h * 0.45}" fill="${fog}"/>${bubbles(w, h, Math.round((10 * w) / 2000), 13, k, '#1a0006', 0.75, '#ff3050')}`;
   },
-  wall(d, x, y, w, h) {
-    const f = d.lin([
+  wall: {
+    fill: [
       [0, '#3a1218'],
       [0.5, '#150407'],
       [1, '#050102'],
-    ]);
-    let drips = '';
-    for (let i = 0; i < w / 100; i += 1) {
-      if ((Math.round(x / 100) + i) % 3 === 1) continue;
-      const dx = x + i * 100 + 30 + ((i * 37) % 40);
-      const len = 10 + ((i * 53 + x) % 18);
-      drips += `<path d="M${dx - 6} ${y + h - 6} Q${dx - 5} ${y + h + len - 4} ${dx} ${y + h + len} Q${dx + 5} ${y + h + len - 4} ${dx + 6} ${y + h - 6}Z" fill="#150407"/><circle cx="${dx - 1.5}" cy="${y + h + len - 5}" r="1.8" fill="#ff3050" opacity=".6"/>`;
-    }
-    return `${drips}<rect x="${x + 2}" y="${y + 2}" width="${w - 4}" height="${h - 4}" rx="20" fill="${f}" stroke="#8a0a1a" stroke-width="4"/><path d="M${x + 20} ${y + h * 0.6} q${w * 0.15} -10 ${w * 0.3} 4 t${w * 0.3} -2" fill="none" stroke="#ff2030" stroke-width="2" opacity=".35"/><rect x="${x + 14}" y="${y + 9}" width="${w - 28}" height="${Math.min(16, h * 0.2)}" rx="8" fill="#ff3050" opacity=".22"/>`;
+    ],
+    stroke: '#8a0a1a',
+    width: 4,
+    gloss: { color: '#ff3050', opacity: 0.22 },
+    deco(x, y, w, h, openBelow) {
+      // Du goudron coule sous les murs, seulement là où rien ne les soutient.
+      let drips = '';
+      for (let i = 0; i < w / 100; i += 1) {
+        if ((Math.round(x / 100) + i) % 3 === 1 || !openBelow(i)) continue;
+        const dx = x + i * 100 + 30 + ((i * 37) % 40);
+        const len = 10 + ((i * 53 + x) % 18);
+        drips += `<path d="M${dx - 6} ${y + h - 2} Q${dx - 5} ${y + h + len - 4} ${dx} ${y + h + len} Q${dx + 5} ${y + h + len - 4} ${dx + 6} ${y + h - 2}Z" fill="#150407"/><circle cx="${dx - 1.5}" cy="${y + h + len - 5}" r="1.8" fill="#ff3050" opacity=".6"/>`;
+      }
+      return `${drips}<path d="M${x + 20} ${y + h * 0.6} q${w * 0.15} -10 ${w * 0.3} 4 t${w * 0.3} -2" fill="none" stroke="#ff2030" stroke-width="2" opacity=".35"/>`;
+    },
   },
   spike: {
     fill: [
@@ -449,6 +496,12 @@ const evil: Theme = {
     wafer: false,
   },
   item: { ring: '#ff2030', tint: '#3a0008' },
+  mesh: { frame: '#2a060c', wire: '#b01428', glow: '#ff0020' },
+  border: {
+    pattern: () =>
+      '<rect width="100" height="100" fill="#4a000c"/><circle cx="26" cy="70" r="18" fill="#2a0006"/><circle cx="76" cy="28" r="12" fill="#2a0006"/><path d="M0 34 C30 20 60 48 100 34 M42 0 C30 30 56 66 42 100" fill="none" stroke="#a0101e" stroke-width="4"/><path d="M62 66 L70 52 L78 66Z M14 18 L20 6 L26 18Z" fill="#000"/><circle cx="26" cy="70" r="5" fill="#ff2030"/><circle cx="26" cy="70" r="2" fill="#000"/>',
+    edge: '#ff2030',
+  },
 };
 
 const candy: Theme = {
@@ -487,13 +540,16 @@ const candy: Theme = {
     ]);
     return `<rect width="${w}" height="${h}" fill="${sky}"/>${cloud(w * 0.12, h * 0.22, 1.2 * k, '#ffffff', 0.9)}${cloud(w * 0.55, h * 0.15, k, '#ffffff', 0.85)}<path d="M0 ${h * 0.62} C${w * 0.2} ${h * 0.5} ${w * 0.35} ${h * 0.58} ${w * 0.5} ${h * 0.52} C${w * 0.68} ${h * 0.45} ${w * 0.85} ${h * 0.56} ${w} ${h * 0.5} L${w} ${h} L0 ${h}Z" fill="#eadcfb"/><path d="M0 ${h * 0.74} C${w * 0.25} ${h * 0.64} ${w * 0.45} ${h * 0.76} ${w * 0.65} ${h * 0.66} C${w * 0.8} ${h * 0.6} ${w * 0.9} ${h * 0.7} ${w} ${h * 0.66} L${w} ${h} L0 ${h}Z" fill="#dcf5ea"/><rect y="${h * 0.45}" width="${w}" height="${h * 0.55}" fill="${fog}"/>`;
   },
-  wall(d, x, y, w, h) {
-    const f = d.lin([
+  wall: {
+    fill: [
       [0, '#9ff0d2'],
       [0.5, '#45c79e'],
       [1, '#1f8f6f'],
-    ]);
-    return `<rect x="${x + 3}" y="${y + 3}" width="${w - 6}" height="${h - 6}" rx="26" fill="${f}" stroke="#14644e" stroke-width="4"/><rect x="${x + 16}" y="${y + 10}" width="${w - 32}" height="${Math.min(18, h * 0.2)}" rx="9" fill="#fff" opacity=".7"/>`;
+    ],
+    stroke: '#14644e',
+    width: 4,
+    gloss: { color: '#ffffff', opacity: 0.7 },
+    deco: () => '',
   },
   spike: {
     fill: [
@@ -535,6 +591,12 @@ const candy: Theme = {
     wafer: true,
   },
   item: { ring: '#c0306a', tint: '#ff9fd0' },
+  mesh: { frame: '#c0306a', wire: '#ffffff', glow: null },
+  border: {
+    pattern: () =>
+      `<rect width="100" height="100" fill="#ffffff"/>${stripes('#ff2f62')}<rect width="100" height="100" fill="#fff" opacity=".12"/>`,
+    edge: '#ff2f62',
+  },
 };
 
 export const THEMES: Record<ThemeId, Theme> = { aero, synthwave, evil, candy };

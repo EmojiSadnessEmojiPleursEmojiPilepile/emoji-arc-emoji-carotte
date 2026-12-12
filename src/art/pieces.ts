@@ -152,6 +152,50 @@ export function carrot(d: Defs, t: Theme, glowColor: string | null): string {
   return `<g ${filter}><path d="M-80 -6 C-96 -20 -104 -14 -98 -4" fill="${leaf}"/><path d="M-80 6 C-96 20 -104 14 -98 4" fill="${leaf}"/><path d="M-82 0 C-98 -6 -106 0 -98 2Z" fill="${leaf}"/><path d="M0 0 C-18 -6 -58 -10 -80 -9 Q-86 0 -80 9 C-58 10 -18 6 0 0Z" fill="${body}" ${t.outline ? 'stroke="#a8400a" stroke-width="3"' : ''}/><path d="M-30 -5 l-4 4 M-48 -7 l-5 5 M-62 4 l-4 4" stroke="#c94f0c" stroke-width="2.4" stroke-linecap="round"/><ellipse cx="-50" cy="-4" rx="18" ry="2.4" fill="#fff" opacity=".45"/></g>`;
 }
 
+// Rectangle aux coins arrondis un par un : [haut gauche, haut droit, bas droit, bas gauche].
+function roundRect(x: number, y: number, w: number, h: number, [tl, tr, br, bl]: number[]): string {
+  const arc = (r: number, ex: number, ey: number) => (r ? `A${r} ${r} 0 0 1 ${ex} ${ey}` : '');
+  return `M${x + tl!} ${y}H${x + w - tr!}${arc(tr!, x + w, y + tr!)}V${y + h - br!}${arc(br!, x + w - br!, y + h)}H${x + bl!}${arc(bl!, x, y + h - bl!)}V${y + tl!}${arc(tl!, x + tl!, y)}Z`;
+}
+
+export type Rect = [x: number, y: number, w: number, h: number];
+
+// Murs, en tuiles : les rectangles se touchent sans espace et forment un seul bloc.
+// Seuls les coins extérieurs (aucun mur sur les deux côtés) sont arrondis ; un contour unique entoure le tout.
+export function walls(
+  d: Defs,
+  t: Theme,
+  rects: readonly Rect[],
+  wallAt: (x: number, y: number) => boolean,
+): string {
+  const w = t.wall;
+  const radius = 20;
+  const round = (cx: number, cy: number, dx: number, dy: number) =>
+    !wallAt(cx + dx, cy) && !wallAt(cx, cy + dy) ? radius : 0;
+  const shapes = rects.map(([x, y, cw, ch]) => {
+    const corners = [
+      round(x, y, -1, -1),
+      round(x + cw - 1, y, 1, -1),
+      round(x + cw - 1, y + ch - 1, 1, 1),
+      round(x, y + ch - 1, -1, 1),
+    ];
+    return roundRect(x * 100, y * 100, cw * 100, ch * 100, corners);
+  });
+  const outline = `<path d="${shapes.join('')}" fill="${w.stroke}" stroke="${w.stroke}" stroke-width="${w.width * 2}" stroke-linejoin="round"/>`;
+  const fills = shapes.map((shape) => `<path d="${shape}" fill="${d.lin(w.fill)}"/>`).join('');
+  const details = rects
+    .map(([x, y, cw, ch]) => {
+      const px = x * 100;
+      const py = y * 100;
+      const gloss = wallAt(x, y - 1)
+        ? ''
+        : `<rect x="${px + 14}" y="${py + 9}" width="${cw * 100 - 28}" height="${Math.min(18, ch * 20)}" rx="9" fill="${w.gloss.color}" opacity="${w.gloss.opacity}"/>`;
+      return gloss + w.deco(px, py, cw * 100, ch * 100, (i) => !wallAt(x + i, y + ch));
+    })
+    .join('');
+  return outline + fills + details;
+}
+
 const SPIKE_TURN = { 'spike-up': 0, 'spike-right': 90, 'spike-down': 180, 'spike-left': 270 };
 export type SpikeKind = keyof typeof SPIKE_TURN;
 
@@ -163,13 +207,26 @@ export function spikes(d: Defs, t: Theme, x: number, y: number, kind: SpikeKind)
     : '';
   const filter = t.spike.glow ? `filter="${d.glow(t.spike.glow, 5)}"` : '';
   let cones = '';
+  // Les pointes partent du bord de la case, collées au mur voisin : pas de socle.
   for (let i = 0; i < 3; i += 1) {
-    const a = i * 33.3 + 2;
-    const b = a + 29.3;
+    const a = i * 33.3 + 0.5;
+    const b = a + 32.3;
     const m = (a + b) / 2;
-    cones += `<path d="M${a} 90 C${a + 7} 72 ${m - 5} 52 ${m} 52 C${m + 5} 52 ${b - 7} 72 ${b} 90Z" fill="${fill}" ${stroke}/><ellipse cx="${m - 3.5}" cy="72" rx="2.5" ry="8" fill="#fff" opacity=".45"/>`;
+    cones += `<path d="M${a} 100 C${a + 8} 80 ${m - 5} 50 ${m} 50 C${m + 5} 50 ${b - 8} 80 ${b} 100Z" fill="${fill}" ${stroke}/><ellipse cx="${m - 3.5}" cy="76" rx="2.5" ry="9" fill="#fff" opacity=".45"/>`;
   }
-  return `<g transform="translate(${x} ${y}) rotate(${SPIKE_TURN[kind]} 50 50)">${t.wall(d, 0, 82, 100, 18)}<g ${filter}>${cones}</g></g>`;
+  return `<g transform="translate(${x} ${y}) rotate(${SPIKE_TURN[kind]} 50 50)"><g ${filter}>${cones}</g></g>`;
+}
+
+// Grillage : un cadre et des fils croisés. Les flèches passent, pas les lapins.
+export function mesh(d: Defs, t: Theme, x: number, y: number, w: number, h: number): string {
+  const m = t.mesh;
+  const clip = d.clip(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14"/>`);
+  let wires = '';
+  for (let k = -h; k < w; k += 25) {
+    wires += `<line x1="${x + k}" y1="${y}" x2="${x + k + h}" y2="${y + h}"/><line x1="${x + k}" y1="${y + h}" x2="${x + k + h}" y2="${y}"/>`;
+  }
+  const filter = m.glow ? `filter="${d.glow(m.glow, 4)}"` : '';
+  return `<rect x="${x + 4}" y="${y + 4}" width="${w - 8}" height="${h - 8}" rx="12" fill="${m.frame}" opacity=".15"/><g clip-path="${clip}" ${filter}><g stroke="${m.wire}" stroke-width="3.5" stroke-linecap="round" opacity=".9">${wires}</g></g><rect x="${x + 4}" y="${y + 4}" width="${w - 8}" height="${h - 8}" rx="12" fill="none" stroke="${m.frame}" stroke-width="8"/><rect x="${x + 9}" y="${y + 8}" width="${w - 18}" height="${h - 16}" rx="9" fill="none" stroke="#fff" stroke-width="2" opacity=".35"/>`;
 }
 
 export function bounce(d: Defs, t: Theme, x: number, y: number, w: number): string {
