@@ -1,6 +1,6 @@
 import { THEMES, THEME_IDS, type ThemeId } from './art/themes.ts';
 import { CONFIG } from './config.ts';
-import { MAPS } from './map.ts';
+import { MAPS, type GameMap } from './map.ts';
 import { DEBUFFS, POWER_IDS, type PowerId } from './powerups.ts';
 
 // Réglages du salon (S-01), choisis par l'hôte avant le match.
@@ -21,8 +21,9 @@ const toggle: SettingOption<boolean>[] = [
 ];
 
 export type Mode = 'rounds' | 'points';
-// Carte : un index de MAPS, la rotation (une carte après l'autre) ou le hasard à chaque manche.
-export type MapChoice = number | 'rotation' | 'random';
+// Carte : un index de MAPS, la rotation (une carte après l'autre), le hasard à chaque manche,
+// ou une carte de l'éditeur (jamais proposée dans les réglages).
+export type MapChoice = number | 'rotation' | 'random' | GameMap;
 export type GhostRule = 'both' | 'vote' | 'traps' | 'off';
 // Thème visuel : celui de chaque carte, ou un thème imposé pour toute la partie.
 export type ThemeChoice = ThemeId | 'map';

@@ -15,9 +15,12 @@ export type LobbyRow =
   | { type: 'hat' }
   | { type: 'setting'; id: SettingId }
   | { type: 'power'; id: PowerId }
+  | { type: 'editor' }
   | { type: 'start' };
 
 export type LobbyAction = 'up' | 'down' | 'left' | 'right' | 'confirm';
+// Ce que l'hôte demande en validant : lancer la partie ou ouvrir l'éditeur de cartes.
+export type LobbyResult = 'start' | 'editor' | null;
 
 const HAT_COUNT = HAT_NAMES.length;
 
@@ -34,6 +37,7 @@ export class Lobby {
       { type: 'hat' },
       ...visibleSettings(this.settings).map((id) => ({ type: 'setting' as const, id })),
       ...POWER_IDS.map((id) => ({ type: 'power' as const, id })),
+      { type: 'editor' },
       { type: 'start' },
     ];
   }
@@ -58,13 +62,13 @@ export class Lobby {
     return connected.every((id) => id === hostId || this.ready.has(id));
   }
 
-  // Renvoie true quand l'hôte lance la partie.
+  // Renvoie la demande de l'hôte quand il valide « Lancer » ou « Éditeur ».
   input(
     playerId: string,
     action: LobbyAction,
     hostId: string | null,
     connected: readonly string[],
-  ): boolean {
+  ): LobbyResult {
     if (playerId !== hostId) {
       if (action === 'confirm') {
         if (this.ready.has(playerId)) this.ready.delete(playerId);
@@ -72,13 +76,13 @@ export class Lobby {
       } else if ((action === 'left' || action === 'right') && !this.ready.has(playerId)) {
         this.#shiftHat(playerId, action === 'left' ? -1 : 1);
       }
-      return false;
+      return null;
     }
     const rows = this.rows();
     if (action === 'up' || action === 'down') {
       const delta = action === 'up' ? -1 : 1;
       this.cursor = (this.cursor + delta + rows.length) % rows.length;
-      return false;
+      return null;
     }
     const row = rows[Math.min(this.cursor, rows.length - 1)]!;
     const delta = action === 'left' ? -1 : 1;
@@ -86,8 +90,11 @@ export class Lobby {
     else if (row.type === 'setting' && action !== 'confirm')
       shiftSetting(this.settings, row.id, delta);
     else if (row.type === 'power') this.settings.powers[row.id] = !this.settings.powers[row.id];
-    else if (row.type === 'start' && action === 'confirm') return this.canStart(connected, hostId);
-    return false;
+    else if (row.type === 'editor' && action === 'confirm') return 'editor';
+    else if (row.type === 'start' && action === 'confirm') {
+      return this.canStart(connected, hostId) ? 'start' : null;
+    }
+    return null;
   }
 
   #taken(playerId: string, hat: number): boolean {
