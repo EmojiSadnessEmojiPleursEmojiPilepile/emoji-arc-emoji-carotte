@@ -4,6 +4,8 @@ Ce fichier suit le format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0
 
 ## [Non publié]
 
+## [4.0.0] - 2026-12-12
+
 ### Ajouté
 
 - Décors rendus en 3D avec Blender pour les 4 thèmes : un paysage de fond par thème, murs en gelée d'un seul bloc, pics, surfaces rebondissantes, grillage, zones lentes translucides, blocs friables et motif de mort subite.
@@ -87,7 +89,8 @@ Ce fichier suit le format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0
 - Options d'accessibilité : mode lent et taille des textes.
 - Release automatique de l'archive `game.zip` sur un tag `vX.Y.Z`.
 
-[Non publié]: https://github.com/EmojiSadnessEmojiPleursEmojiPilepile/emoji-arc-emoji-carotte/compare/v3.0.0...HEAD
+[Non publié]: https://github.com/EmojiSadnessEmojiPleursEmojiPilepile/emoji-arc-emoji-carotte/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/EmojiSadnessEmojiPleursEmojiPilepile/emoji-arc-emoji-carotte/compare/v3.0.0...v4.0.0
 [3.0.0]: https://github.com/EmojiSadnessEmojiPleursEmojiPilepile/emoji-arc-emoji-carotte/compare/v2.0.0...v3.0.0
 [2.0.0]: https://github.com/EmojiSadnessEmojiPleursEmojiPilepile/emoji-arc-emoji-carotte/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/EmojiSadnessEmojiPleursEmojiPilepile/emoji-arc-emoji-carotte/releases/tag/v1.0.0
