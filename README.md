@@ -20,18 +20,23 @@ La TV affiche les joueurs et les réglages. Chaque téléphone a une croix et un
 - Chaque joueur appuie sur « Valider » quand il est prêt.
 - L'hôte choisit une ligne avec ▲ ▼ et change sa valeur avec ◀ ▶ : mode (manches ou points), objectif, carte, thème, mort subite, flèches au départ, vitesse de course, hauteur de saut, vitesse du jeu, objets, rattrapage, rôle des lapins éliminés et power-ups activés.
 - Quand tous les joueurs sont prêts, l'hôte valide « Lancer la partie ».
+- L'hôte peut aussi ouvrir l'éditeur de cartes avec « ✏️ Éditeur ».
 
 ### Contrôles
+
+Les manettes sont en paysage seulement : la plateforme verrouille l'orientation du téléphone, ou demande de le tourner.
 
 | Élément de la manette | Geste                        | Action                                            |
 | --------------------- | ---------------------------- | ------------------------------------------------- |
 | Joystick (gauche)     | Pencher à gauche ou à droite | Courir                                            |
 | Bouton « Sauter »     | Appuyer                      | Sauter (une deuxième fois en l'air : double saut) |
-| Zone de tir (droite)  | Glisser dans une direction   | Tirer dans une des 8 directions                   |
+| Zone de tir (droite)  | Glisser dans une direction   | Tirer dans une des 16 directions                  |
 | Zone de tir           | Toucher sans glisser         | Tirer devant soi                                  |
 | Bouton « Dash »       | Appuyer                      | Dash de 3 tuiles devant soi (1 s de recharge)     |
 
 Avec l'option d'accessibilité de la manette, la zone de tir devient 8 boutons fléchés, un par direction.
+
+La manette n'affiche pas de texte en jeu. Sous la carte, la télé montre une carte par joueur : son lapin, son nom, ses points, une carotte par flèche et une icône par effet en cours. Le carquois vide clignote en rouge.
 
 Un lapin éliminé a une autre manette jusqu'à la fin de la manche : un bouton par power-up proposé au vote, une croix pour déplacer son piège et un bouton « Lâcher une flèche ».
 
@@ -44,24 +49,36 @@ Un lapin éliminé a une autre manette jusqu'à la fin de la manche : un bouton 
 - Si tous les lapins meurent en même temps, la manche est nulle.
 - Mode manches : le premier à 5 manches gagne (réglable). Mode points : élimination +1, manche gagnée +2, bonus +1 après un rebond, en l'air ou pour deux éliminations d'un coup, −1 pour s'éliminer soi-même ; le premier à 10 gagne.
 - Des objets apparaissent au sol. Un objet donne un buff à celui qui le ramasse, ou un debuff à tous ses ennemis.
-- Après 60 s, la mort subite commence : la carte ne boucle plus, les bords avancent et des flèches tombent du plafond. Sur une carte qui boucle de haut en bas, les bords avancent depuis le haut et le bas.
-- Un lapin éliminé vote pour le prochain objet et lâche des flèches depuis le plafond. Ces flèches ne donnent de point à personne.
+- Après 60 s, la mort subite commence : la carte ne boucle plus, les bords avancent et des flèches tombent du plafond en traversant les murs, et chaque lapin reçoit une flèche toutes les 3 s. Sur une carte qui boucle de haut en bas, les bords avancent depuis le haut et le bas.
+- Un lapin éliminé vote pour le prochain objet et lâche des flèches pièges depuis le plafond. Ces flèches traversent les murs et ne donnent de point à personne.
 - Au début de chaque manche, les joueurs au score le plus bas reçoivent un buff (rattrapage).
 
 ### Surfaces
 
-| Surface               | Effet                                                                                                                                   |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Pics                  | Occupent une demi-tuile, côté socle. Éliminent le lapin qui touche les pointes, sans point pour personne. Les autres faces sont un mur. |
-| Surface rebondissante | Relance les lapins plus haut qu'un saut, les repousse sur les côtés et renvoie les flèches.                                             |
-| Zone lente            | Traversable. Les lapins et les flèches s'y déplacent deux fois moins vite.                                                              |
-| Bloc friable          | Casse 0,6 s après qu'un lapin s'y pose, puis revient après 5 s.                                                                         |
+| Surface               | Effet                                                                                                                                             |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pics                  | Occupent une demi-tuile, collés au mur voisin. Éliminent le lapin qui touche les pointes, sans point pour personne. Les autres faces sont un mur. |
+| Surface rebondissante | Relance les lapins plus haut qu'un saut, les repousse sur les côtés et renvoie les flèches.                                                       |
+| Zone lente            | Traversable. Les lapins et les flèches s'y déplacent deux fois moins vite.                                                                        |
+| Bloc friable          | Casse 0,6 s après qu'un lapin s'y pose, puis revient après 5 s.                                                                                   |
+| Grillage              | Arrête les lapins. Les flèches passent au travers.                                                                                                |
 
 Le bouclier absorbe aussi une touche des pics.
 
 ### Cartes
 
-Les cartes font 40 × 22 tuiles. Le Potager, Les Clapiers, Le Terrier et La Serre bouclent de gauche à droite. Le Puits boucle de haut en bas : ses côtés sont des murs.
+Les cartes sont au format 5:4, de 20 × 16 à 60 × 48 tuiles : Le Potager, Les Clapiers et Le Puits font 35 × 28 ; Le Terrier et La Serre font 40 × 32. Le Potager, Les Clapiers, Le Terrier et La Serre bouclent de gauche à droite. Le Puits boucle de haut en bas : ses côtés sont des murs.
+
+### Éditeur de cartes
+
+L'éditeur part de la carte choisie dans « Carte » (Le Potager pour la rotation ou le hasard).
+
+- Chaque joueur déplace son curseur au joystick, sans gravité ni collision. Son bloc est écrit sur la télé, près du curseur.
+- ◀ ▶ choisit le bloc : mur, pics (4 sens), rebond, zone lente, bloc friable, grillage, apparition d'un lapin, apparition d'un objet.
+- « Poser » place le bloc sur la case du curseur ; « Effacer » vide la case. Les deux boutons sont côte à côte. Tenir le bouton peint en se déplaçant.
+- « Tester » (hôte, au-dessus du joystick) lance une partie sur la carte, avec les réglages du salon. À la fin, ou avec le bouton « ✏️ Éditeur » de la manette de l'hôte, on revient à l'éditeur.
+- « Quitter » (hôte) revient au salon. La carte reste en mémoire jusqu'à la fermeture du jeu.
+- Il faut au moins 2 points d'apparition de lapin et 1 point d'objet pour tester.
 
 ### Thèmes
 
@@ -83,6 +100,7 @@ Chaque carte a son thème visuel. L'hôte peut imposer un thème pour toute la p
 | 🏀 Flèches rebondissantes | 3 rebonds sur les murs                   | 9 tirs                      |
 | ⚡ Flèches éclair         | Ni gravité ni temps de trajet            | 9 tirs                      |
 | 🔱 Tir multiple           | 3 flèches en éventail pour le prix d'une | 9 tirs                      |
+| 🌀 Flèches pièges         | Traversent les murs, hors carquois       | 3 tirs                      |
 | ♾️ Munitions infinies     | Les tirs ne coûtent pas de flèche        | 10 s                        |
 | 👻 Dash fantôme           | Le dash traverse les murs de 1 tuile     | Jusqu'à la fin de la manche |
 | 😵 Vertige (ennemis)      | Gauche et droite inversées               | 15 s                        |
@@ -118,11 +136,12 @@ Le serveur de développement transmet `/sdk/` à la console. Le code se recharge
 | `src/world.ts`                    | Simulation d'une manche (sans navigateur, testée)                 |
 | `src/map.ts`                      | Les cinq cartes, leurs surfaces et le sens de la boucle           |
 | `src/lobby.ts`, `src/settings.ts` | Avant la partie : chapeaux et réglages de l'hôte                  |
+| `src/editor.ts`                   | Éditeur de cartes : curseurs, blocs posés, carte jouable          |
 | `src/powerups.ts`                 | Liste des power-ups, icônes et noms                               |
 | `src/match.ts`                    | Manches, points, lapins éliminés, vote et rattrapage              |
 | `src/gestures.ts`                 | Lecture du joystick, du bouton saut et de la zone de tir          |
 | `src/render.ts`, `src/hats.ts`    | Dessin sur le canvas et animations des lapins                     |
-| `src/art/`                        | Thèmes et dessins SVG, convertis en images mises en cache         |
+| `src/art/`                        | Rendus Blender (`bitmaps/`) et dessins SVG de secours             |
 | `src/controller.ts`               | Manettes (avant la partie, en jeu, éliminé) et texte du téléphone |
 | `src/main.ts`                     | Connexion au SDK et boucle de jeu à 60 Hz                         |
 | `src/config.ts`                   | Valeurs ajustables (vitesses, flèches, power-ups, mort subite)    |
