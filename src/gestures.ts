@@ -1,11 +1,11 @@
 import { CONFIG } from './config.ts';
-import type { Direction, Intent } from './world.ts';
+import { DIRECTION_COUNT, type Direction, type Intent } from './world.ts';
 
 // Contrôles de la manette :
 // - joystick « move » : courir à gauche ou à droite ;
 // - bouton « jump » : sauter, puis double saut en l'air ;
 // - bouton « dash » : dash dans la direction du regard ;
-// - zone tactile « shoot » : glisser = tir dans une des 8 directions ; toucher sans glisser = tir devant soi.
+// - zone tactile « shoot » : glisser = tir dans une des 16 directions ; toucher sans glisser = tir devant soi.
 // Un tir part dès que le doigt dépasse le seuil (C-08), puis la référence revient au doigt (C-06).
 // Avec l'option d'accessibilité, la plateforme remplace la zone par 8 boutons qui envoient « swipe ».
 
@@ -26,21 +26,22 @@ function point(value: unknown): [number, number] | null {
   return typeof x === 'number' && typeof y === 'number' ? [x, y] : null;
 }
 
-// Secteur de 45° le plus proche (C-07). L'axe y de la zone tactile va vers le bas, comme le jeu.
+// Secteur de 22,5° le plus proche (C-07). L'axe y de la zone tactile va vers le bas, comme le jeu.
 export function directionOf(dx: number, dy: number): Direction {
-  const sector = Math.round(Math.atan2(dy, dx) / (Math.PI / 4));
-  return (((sector % 8) + 8) % 8) as Direction;
+  const sector = Math.round(Math.atan2(dy, dx) / ((Math.PI * 2) / DIRECTION_COUNT));
+  return (((sector % DIRECTION_COUNT) + DIRECTION_COUNT) % DIRECTION_COUNT) as Direction;
 }
 
+// Les 8 boutons de l'option d'accessibilité gardent les directions principales.
 const SWIPE_DIRECTIONS: Record<string, Direction> = {
   right: 0,
-  'down-right': 1,
-  down: 2,
-  'down-left': 3,
-  left: 4,
-  'up-left': 5,
-  up: 6,
-  'up-right': 7,
+  'down-right': 2,
+  down: 4,
+  'down-left': 6,
+  left: 8,
+  'up-left': 10,
+  up: 12,
+  'up-right': 14,
 };
 
 // Délai entre la fin d'un glissement du doigt et le « swipe » que la manette envoie ensuite.

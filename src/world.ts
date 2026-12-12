@@ -6,20 +6,17 @@ import { defaultRules, type Rules } from './settings.ts';
 // Simulation d'une manche, sans navigateur : testable avec Vitest.
 // Position d'un lapin : x au centre, y sous les pieds. Axe y vers le bas.
 
-export type Direction = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
-
-// 0 : droite, puis dans le sens des aiguilles d'une montre (2 : bas, 4 : gauche, 6 : haut).
-const DIAGONAL = Math.SQRT1_2;
-export const DIRECTIONS: readonly (readonly [number, number])[] = [
-  [1, 0],
-  [DIAGONAL, DIAGONAL],
-  [0, 1],
-  [-DIAGONAL, DIAGONAL],
-  [-1, 0],
-  [-DIAGONAL, -DIAGONAL],
-  [0, -1],
-  [DIAGONAL, -DIAGONAL],
-];
+// 0 : droite, puis dans le sens des aiguilles d'une montre, par pas de 22,5°
+// (4 : bas, 8 : gauche, 12 : haut).
+export type Direction = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15;
+export const DIRECTION_COUNT = 16;
+export const DIRECTIONS: readonly (readonly [number, number])[] = Array.from(
+  { length: DIRECTION_COUNT },
+  (_, index) => {
+    const angle = (index / DIRECTION_COUNT) * Math.PI * 2;
+    return [Math.cos(angle), Math.sin(angle)] as const;
+  },
+);
 
 export interface Intent {
   move: -1 | 0 | 1;
@@ -48,6 +45,8 @@ export interface Bunny {
   vy: number;
   facing: -1 | 1;
   onGround: boolean;
+  // Secondes pendant lesquelles un saut depuis le sol reste possible après avoir quitté le sol.
+  coyote: number;
   airJumps: number;
   arrows: number;
   // Secondes avant le prochain tir possible.
@@ -92,6 +91,8 @@ export interface Arrow {
   kills: number;
   // Tours de la carte de haut en bas.
   wraps: number;
+  // Traverse les murs et les surfaces : flèches qui tombent et flèches pièges.
+  phase: boolean;
 }
 
 export interface Item {
@@ -157,6 +158,8 @@ export interface World {
   time: number;
   itemTimer: number;
   hazardTimer: number;
+  // Temps avant la prochaine flèche offerte en mort subite.
+  reloadTimer: number;
   suddenDeath: boolean;
   // Largeur de chaque bordure mortelle, en tuiles.
   border: number;
@@ -188,6 +191,7 @@ export function createWorld(
     time: 0,
     itemTimer: CONFIG.firstItemSeconds,
     hazardTimer: 0,
+    reloadTimer: 0,
     suddenDeath: false,
     border: 0,
     random,
@@ -203,6 +207,7 @@ export function createWorld(
       vy: 0,
       facing: spawn.x < map.width / 2 ? 1 : -1,
       onGround: false,
+      coyote: 0,
       airJumps: 1,
       arrows: rules.startArrows,
       reload: 0,
@@ -326,6 +331,7 @@ function boxTouchesSolid(world: World, left: number, top: number, right: number,
 
 // Pour les flèches : un point est-il dans la partie solide de sa case ?
 function solidPoint(world: World, x: number, y: number): boolean {
+  if (tileOf(world, Math.floor(x), Math.floor(y)) === 'mesh') return false;
   const box = solidBox(world, Math.floor(x), Math.floor(y));
   return box !== null && x >= box[0] && x < box[2] && y >= box[1] && y < box[3];
 }
@@ -452,7 +458,7 @@ function leaveWall(world: World, bunny: Bunny): void {
 
 function directionOf(bunny: Bunny, shoot: Direction | 'facing'): Direction {
   if (shoot !== 'facing') return shoot;
-  return bunny.facing === 1 ? 0 : 4;
+  return bunny.facing === 1 ? 0 : 8;
 }
 
 function newArrow(world: World, arrow: Partial<Arrow> & Pick<Arrow, 'x' | 'y' | 'owner'>): Arrow {
@@ -472,6 +478,7 @@ function newArrow(world: World, arrow: Partial<Arrow> & Pick<Arrow, 'x' | 'y' | 
     vanish: false,
     kills: 0,
     wraps: 0,
+    phase: false,
     ...arrow,
   };
 }
@@ -480,13 +487,17 @@ function shoot(world: World, bunny: Bunny, shot: Direction | 'facing', events: W
   // Un tir pendant la recharge est ignoré, sans signal.
   if (bunny.reload > 0) return;
   const infinite = bunny.timers.infinite > 0;
-  if (!infinite && bunny.arrows === 0) {
+  // Les flèches pièges sont offertes : elles ne sortent pas du carquois.
+  const free = infinite || (bunny.arrowPowers.trap ?? 0) > 0;
+  if (!free && bunny.arrows === 0) {
     events.push({ type: 'empty-quiver', player: bunny.id });
     return;
   }
   let direction = directionOf(bunny, shot);
-  if (bunny.timers.reverseShot > 0) direction = ((direction + 4) % 8) as Direction;
-  if (!infinite) bunny.arrows -= 1;
+  if (bunny.timers.reverseShot > 0) {
+    direction = ((direction + DIRECTION_COUNT / 2) % DIRECTION_COUNT) as Direction;
+  }
+  if (!free) bunny.arrows -= 1;
   // La marge absorbe l'arrondi des pas de 1/60 s.
   bunny.reload = CONFIG.shotCooldownSeconds - 1e-6;
 
@@ -501,22 +512,26 @@ function shoot(world: World, bunny: Bunny, shot: Direction | 'facing', events: W
   }
 
   const [dx, dy] = DIRECTIONS[direction]!;
-  const base = Math.atan2(dy, dx);
+  // Un tir horizontal monte de quelques degrés (y vers le bas : un angle négatif monte à droite).
+  const lift =
+    direction % (DIRECTION_COUNT / 2) === 0 ? CONFIG.horizontalShotLift * Math.sign(dx) : 0;
+  const base = Math.atan2(dy, dx) - lift;
   const spread = CONFIG.multiShotSpread;
   const angles = powers.has('multishot') ? [base - spread, base, base + spread] : [base];
   angles.forEach((angle, index) => {
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
     const arrow = newArrow(world, {
-      x: wrapXIf(world, bunny.x + cos * 0.5),
-      y: wrapYIf(world, bunny.y - H / 2 + sin * 0.5),
+      x: wrapXIf(world, bunny.x + cos * W * 0.6),
+      y: wrapYIf(world, bunny.y - H / 2 + sin * W * 0.6),
       vx: cos * CONFIG.arrowSpeed,
       vy: sin * CONFIG.arrowSpeed,
       owner: bunny.id,
       bouncesLeft: powers.has('bouncing') ? CONFIG.bounces : 0,
       explosive: powers.has('explosive'),
+      phase: powers.has('trap'),
       // Seule la flèche du milieu du tir multiple tombe ; les autres disparaissent.
-      vanish: infinite || (angles.length > 1 && index !== 1),
+      vanish: infinite || powers.has('trap') || (angles.length > 1 && index !== 1),
     });
     if (powers.has('hitscan')) traceHitscan(world, arrow, events);
     else world.arrows.push(arrow);
@@ -530,9 +545,10 @@ function applyIntent(world: World, bunny: Bunny, intent: Intent, events: WorldEv
   const { jumpScale } = world.rules;
 
   if (intent.jump) {
-    if (bunny.onGround) {
+    if (bunny.onGround || bunny.coyote > 0) {
       bunny.vy = -CONFIG.jumpSpeed * jumpScale;
       bunny.onGround = false;
+      bunny.coyote = 0;
     } else if (bunny.airJumps > 0) {
       bunny.vy = -CONFIG.doubleJumpSpeed * jumpScale;
       bunny.airJumps -= 1;
@@ -584,6 +600,7 @@ function moveBunny(world: World, bunny: Bunny, intent: Intent, dt: number): void
   bunny.x = wrapXIf(world, bunny.x);
   const previousFeet = bunny.y;
   moveVertically(world, bunny, local);
+  bunny.coyote = bunny.onGround ? CONFIG.coyoteSeconds : Math.max(0, bunny.coyote - dt);
   stomp(world, bunny, previousFeet);
   bunny.y = wrapYIf(world, bunny.y);
 }
@@ -783,7 +800,9 @@ function tryBounce(world: World, arrow: Arrow, nextX: number, nextY: number): bo
 
 function victimAt(world: World, arrow: Arrow, x: number, y: number, ownerSafe: boolean) {
   return aliveBunnies(world).find(
-    (bunny) => !(ownerSafe && bunny.id === arrow.owner) && insideBunny(world, bunny, x, y),
+    (bunny) =>
+      !(ownerSafe && bunny.id === arrow.owner) &&
+      insideBunny(world, bunny, x, y, CONFIG.arrowHitMargin),
   );
 }
 
@@ -814,7 +833,11 @@ function traceHitscan(world: World, arrow: Arrow, events: WorldEvent[]): void {
       break;
     }
     const [nextX, nextY] = next;
-    if (solidPoint(world, nextX, nextY)) {
+    if (arrow.phase && outOfReach(world, arrow, nextY)) {
+      arrow.state = 'gone';
+      break;
+    }
+    if (!arrow.phase && solidPoint(world, nextX, nextY)) {
       points.push([arrow.x, arrow.y]);
       if (tryBounce(world, arrow, nextX, nextY)) continue;
       impact(world, arrow, events);
@@ -836,6 +859,11 @@ function traceHitscan(world: World, arrow: Arrow, events: WorldEvent[]): void {
   arrow.vy = 0;
   world.effects.push({ type: 'trace', points, age: 0 });
   if (arrow.state !== 'gone') world.arrows.push(arrow);
+}
+
+// Une flèche qui traverse les murs disparaît une fois sortie de la carte, ou après un délai.
+function outOfReach(world: World, arrow: Arrow, y: number): boolean {
+  return arrow.age > CONFIG.phaseArrowSeconds || y < -1 || y > world.map.height + 1;
 }
 
 function arrowInSlowZone(world: World, arrow: Arrow): boolean {
@@ -860,7 +888,11 @@ function moveArrow(world: World, arrow: Arrow, dt: number, events: WorldEvent[])
       return;
     }
     const [x, y] = next;
-    if (solidPoint(world, x, y)) {
+    if (arrow.phase && outOfReach(world, arrow, y)) {
+      arrow.state = 'gone';
+      return;
+    }
+    if (!arrow.phase && solidPoint(world, x, y)) {
       if (tryBounce(world, arrow, x, y)) continue;
       // La flèche reste plantée là où elle touche (R-03).
       if (arrow.state === 'flying') arrow.angle = Math.atan2(arrow.vy, arrow.vx);
@@ -949,6 +981,7 @@ export function givePower(world: World, bunny: Bunny, power: PowerId, events: Wo
   } else if (power === 'shield') bunny.shield = true;
   else if (power === 'infinite') bunny.timers.infinite = CONFIG.infiniteSeconds;
   else if (power === 'ghost-dash') bunny.ghostDash = true;
+  else if (power === 'trap') bunny.arrowPowers.trap = CONFIG.trapArrowShots;
   else bunny.arrowPowers[power as ArrowPower] = CONFIG.arrowPowerShots;
 }
 
@@ -963,7 +996,10 @@ function spawnItems(world: World, dt: number, events: WorldEvent[]): void {
   );
   if (free.length === 0) return;
   const spot = pick(free, world.random);
-  const power = world.choosePower();
+  // Le vote des éliminés est montré ; sinon, un objet sur deux montre son power-up.
+  const power =
+    world.choosePower() ??
+    (world.random() < CONFIG.itemRevealChance ? pick(world.rules.powers, world.random) : null);
   world.items.push({ id: world.nextId++, x: spot.x, y: spot.y, power });
   events.push({ type: 'item-spawned', power });
 }
@@ -1002,6 +1038,7 @@ function dropHazards(world: World, dt: number): void {
         vy: CONFIG.hazardSpeed,
         owner: null,
         state: 'hazard',
+        phase: true,
       }),
     );
     return false;
@@ -1015,7 +1052,17 @@ function updateSuddenDeath(world: World, dt: number, events: WorldEvent[]): void
     if (world.time < world.rules.suddenDeathSeconds) return;
     world.suddenDeath = true;
     world.hazardTimer = CONFIG.hazardWarningSeconds;
+    world.reloadTimer = CONFIG.suddenDeathReloadSeconds;
     events.push({ type: 'sudden-death' });
+  }
+  world.reloadTimer -= dt;
+  if (world.reloadTimer <= 0) {
+    world.reloadTimer += CONFIG.suddenDeathReloadSeconds;
+    for (const bunny of aliveBunnies(world)) {
+      if (bunny.arrows >= maxArrows(world)) continue;
+      bunny.arrows += 1;
+      events.push({ type: 'pickup', player: bunny.id });
+    }
   }
   const { map } = world;
   const vertical = map.wrap === 'vertical';

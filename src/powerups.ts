@@ -1,10 +1,11 @@
-// Power-ups du GDD (section 8) : 7 buffs pour celui qui ramasse l'objet, 4 debuffs pour ses ennemis.
+// Power-ups du GDD (section 8) : 8 buffs pour celui qui ramasse l'objet, 4 debuffs pour ses ennemis.
 export const POWER_IDS = [
   'shield',
   'explosive',
   'bouncing',
   'hitscan',
   'multishot',
+  'trap',
   'infinite',
   'ghost-dash',
   'dizzy',
@@ -15,7 +16,7 @@ export const POWER_IDS = [
 export type PowerId = (typeof POWER_IDS)[number];
 
 // Power-ups qui changent les flèches tirées : chacun a son compteur de tirs (P-06).
-export const ARROW_POWERS = ['explosive', 'bouncing', 'hitscan', 'multishot'] as const;
+export const ARROW_POWERS = ['explosive', 'bouncing', 'hitscan', 'multishot', 'trap'] as const;
 export type ArrowPower = (typeof ARROW_POWERS)[number];
 
 export const DEBUFFS: readonly PowerId[] = ['dizzy', 'reverse-shot', 'slow', 'strip'];
@@ -37,6 +38,7 @@ export const POWERS: Record<PowerId, PowerInfo> = {
   bouncing: { icon: '🏀', fr: 'Flèches rebondissantes', en: 'Bouncing arrows' },
   hitscan: { icon: '⚡', fr: 'Flèches éclair', en: 'Lightning arrows' },
   multishot: { icon: '🔱', fr: 'Tir multiple', en: 'Multishot' },
+  trap: { icon: '🌀', fr: 'Flèches pièges', en: 'Trap arrows' },
   infinite: { icon: '♾️', fr: 'Munitions infinies', en: 'Infinite ammo' },
   'ghost-dash': { icon: '👻', fr: 'Dash fantôme', en: 'Ghost dash' },
   dizzy: { icon: '😵', fr: 'Vertige', en: 'Dizzy' },
