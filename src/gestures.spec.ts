@@ -13,12 +13,16 @@ function reader() {
 describe('directions de tir', () => {
   it.each([
     [1, 0, 0],
-    [1, 1, 1],
-    [0, 1, 2],
-    [-1, 0.2, 4],
-    [-1, -1, 5],
-    [0, -1, 6],
-    [1, -0.9, 7],
+    [1, 0.4, 1],
+    [1, 1, 2],
+    [0, 1, 4],
+    [-1, 0.1, 8],
+    [-1, -0.4, 9],
+    [-1, -1, 10],
+    [0, -1, 12],
+    [0.4, -1, 13],
+    [1, -0.9, 14],
+    [1, -0.4, 15],
   ])('(%d, %d) donne le secteur %d', (dx, dy, direction) => {
     expect(directionOf(dx, dy)).toBe(direction);
   });
@@ -66,7 +70,7 @@ describe('zone de tir', () => {
     send('shoot', 'move', [0.55, 0.5]);
     expect(intent.shoot).toBeNull();
     send('shoot', 'move', [0.6, 0.6]);
-    expect(intent.shoot).toBe(1);
+    expect(intent.shoot).toBe(2);
   });
 
   it('tire devant soi sur un simple toucher', () => {
@@ -77,9 +81,9 @@ describe('zone de tir', () => {
   });
 
   it.each([
-    ['up', 6],
-    ['up-right', 7],
-    ['down-left', 3],
+    ['up', 12],
+    ['up-right', 14],
+    ['down-left', 6],
   ])('tire avec le bouton « %s »', (swipe, direction) => {
     const { intent, send } = reader();
     send('shoot', 'swipe', swipe, 1000);

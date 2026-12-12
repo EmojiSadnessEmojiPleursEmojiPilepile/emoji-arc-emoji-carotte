@@ -117,10 +117,17 @@ describe('avant la partie', () => {
   it('l’hôte lance la partie quand tous les autres joueurs sont prêts', () => {
     const value = lobby();
     value.cursor = value.rows().length - 1;
-    expect(value.input('host', 'confirm', 'host', connected)).toBe(false);
+    expect(value.input('host', 'confirm', 'host', connected)).toBe(null);
     value.input('b', 'confirm', 'host', connected);
     value.input('c', 'confirm', 'host', connected);
-    expect(value.input('host', 'confirm', 'host', connected)).toBe(true);
+    expect(value.input('host', 'confirm', 'host', connected)).toBe('start');
+  });
+
+  it('l’hôte ouvre l’éditeur de cartes', () => {
+    const value = lobby();
+    value.cursor = value.rows().findIndex((row) => row.type === 'editor');
+    expect(value.input('b', 'confirm', 'host', connected)).toBe(null);
+    expect(value.input('host', 'confirm', 'host', connected)).toBe('editor');
   });
 
   it('un joueur parti libère son chapeau', () => {
